@@ -1,0 +1,3 @@
+# Combined developer install target (runtime + test dependencies).
+# Production deployments should install strictly from requirements-prod.txt.
+-r requirements-dev.txt

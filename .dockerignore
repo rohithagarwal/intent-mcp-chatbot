@@ -1,0 +1,34 @@
+# Exclude version control, local virtual environments, and build caches
+.git/
+.gitignore
+**/.git/
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+**/.pytest_cache/
+**/.venv/
+**/venv/
+**/node_modules/
+**/dist/
+**/build/
+**/.vite/
+**/*.tsbuildinfo
+.coverage
+htmlcov/
+
+# Strictly exclude ALL local runtime secrets and environment files from container images
+.env
+.env.*
+**/.env
+**/.env.*
+.neon
+**/*.log
+logs/
+**/*.db
+**/*.sqlite3
+
+# Exclude backend tests and docs not required in runtime containers
+backend/tests/
+backend/scripts/
+docs/
+sample_data/

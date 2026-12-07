@@ -1,0 +1,117 @@
+name: intent-mcp-chatbot-demo
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    env_file:
+      - ${BACKEND_ENV_FILE:-../backend/.env.demo}
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      MCP_DOCS_ROOT_DIR: "/app/data/documents"
+      TRUSTED_PROXY_IPS: '["172.28.0.0/24"]'
+    volumes:
+      - type: bind
+        source: ../backend/data/documents
+        target: /app/data/documents
+        read_only: true
+    expose:
+      - "8000"
+    networks:
+      - chatbot_internal
+    stop_signal: SIGTERM
+    stop_grace_period: 45s
+    restart: on-failure:5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=10).status == 200 else 1)",
+        ]
+      interval: 15s
+      timeout: 15s
+      retries: 5
+      start_period: 35s
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+    expose:
+      - "8080"
+    networks:
+      - chatbot_internal
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    restart: on-failure:5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  caddy:
+    image: caddy:2.9-alpine
+    ports:
+      - "127.0.0.1:${DEMO_HTTPS_PORT:-8443}:443"
+      - "127.0.0.1:${DEMO_HTTP_PORT:-8080}:80"
+    environment:
+      DEMO_HTTPS_PORT: "${DEMO_HTTPS_PORT:-8443}"
+    volumes:
+      - type: bind
+        source: ./caddy/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks:
+      - chatbot_internal
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    restart: on-failure:5
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-check-certificate",
+          "-q",
+          "-O",
+          "/dev/null",
+          "https://127.0.0.1:443/health",
+        ]
+      interval: 20s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+networks:
+  chatbot_internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

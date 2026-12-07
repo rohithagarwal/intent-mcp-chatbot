@@ -1,0 +1,72 @@
+export function resolveStrictBackendOrigin(rawApiBaseUrl: string): string | null {
+  const trimmed = rawApiBaseUrl.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      `Invalid VITE_API_BASE_URL "${trimmed}": expected an HTTPS URL such as https://api.example.com.`,
+    );
+  }
+
+  const isLocalHttp =
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+  if (parsed.protocol !== "https:" && !isLocalHttp) {
+    throw new Error(
+      `Insecure VITE_API_BASE_URL protocol "${parsed.protocol}": production Cloudflare Pages builds require https://.`,
+    );
+  }
+
+  return parsed.origin;
+}
+
+export function buildCloudflareHeadersFile(
+  rawApiBaseUrl = "",
+  rawTurnstileSiteKey = "",
+): string {
+  const backendOrigin = resolveStrictBackendOrigin(rawApiBaseUrl);
+  const turnstileEnabled = rawTurnstileSiteKey.trim().length > 0;
+  const turnstileOrigin = "https://challenges.cloudflare.com";
+
+  const scriptSrc = turnstileEnabled ? `'self' ${turnstileOrigin}` : "'self'";
+  const frameSrc = turnstileEnabled ? turnstileOrigin : "'none'";
+  const connectSources = ["'self'"];
+  if (backendOrigin && backendOrigin !== "null") {
+    connectSources.push(backendOrigin);
+  }
+  if (turnstileEnabled) {
+    connectSources.push(turnstileOrigin);
+  }
+
+  const csp = [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    `connect-src ${connectSources.join(" ")}`,
+    `frame-src ${frameSrc}`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join("; ");
+
+  return [
+    "/*",
+    "  X-Content-Type-Options: nosniff",
+    "  X-Frame-Options: DENY",
+    "  Referrer-Policy: no-referrer",
+    "  Permissions-Policy: camera=(), microphone=(), geolocation=()",
+    `  Content-Security-Policy: ${csp}`,
+    "",
+    "/assets/*",
+    "  Cache-Control: public, max-age=31536000, immutable",
+    "",
+  ].join("\n");
+}

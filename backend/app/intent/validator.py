@@ -1,0 +1,154 @@
+"""Deterministic validation rules for Phase 3 intent detection outputs."""
+
+import re
+
+from app.intent.catalog import FIELD_TO_PARAMETER_GROUP, INTENT_CATALOG, PARAMETER_GROUPS
+from app.intent.schemas import (
+    IntentDetectionResult,
+    IntentEntities,
+    IntentInputError,
+    IntentName,
+    LLMIntentOutput,
+    MissingParameterGroup,
+    sanitize_text,
+)
+
+_UNRESOLVED_DEPT_REF_RE = re.compile(
+    r"\b(?:that|this|their|his|her)\s+department\b",
+    re.IGNORECASE,
+)
+
+
+def validate_and_normalize_query(raw_query: str, *, max_length: int = 4000) -> str:
+    """Validate query length and normalize whitespace before calling the LLM."""
+    if not isinstance(raw_query, str):
+        raise IntentInputError("Query must be a string.")
+    if len(raw_query) > max_length:
+        raise IntentInputError(f"Query exceeds the maximum length of {max_length} characters.")
+
+    normalized = sanitize_text(raw_query, max_length=max_length)
+    if not normalized:
+        raise IntentInputError("Query must not be empty or whitespace-only.")
+    return normalized
+
+
+def _group_satisfied(group: MissingParameterGroup, entities: IntentEntities) -> bool:
+    """Return True if at least one accepted field in the group is populated."""
+    return any(getattr(entities, field_name) is not None for field_name in group.accepted_fields)
+
+
+def _build_fallback_clarification(
+    intent: IntentName,
+    missing_groups: list[MissingParameterGroup],
+) -> str:
+    """Produce a deterministic, user-safe clarification question when LLM omits one."""
+    definition = INTENT_CATALOG[intent]
+    if missing_groups:
+        labels = [group.parameter_group.replace("_", " ") for group in missing_groups]
+        if len(labels) == 1:
+            return f"Could you specify the {labels[0]} you are referring to?"
+        return f"Could you specify the {', '.join(labels[:-1])} and {labels[-1]}?"
+    return definition.clarification_prompt_hint or (
+        "Could you clarify what specific information you are looking for?"
+    )
+
+
+def _ensure_safe_summary(llm_output: LLMIntentOutput) -> str:
+    """Return a sanitized, non-empty user-safe classification summary."""
+    if llm_output.classification_summary:
+        return llm_output.classification_summary
+    if llm_output.intent == IntentName.UNSUPPORTED:
+        return "Request falls outside the supported enterprise assistant capabilities."
+    if llm_output.intent == IntentName.AMBIGUOUS:
+        return "Query is ambiguous and requires clarification before proceeding."
+    if llm_output.intent == IntentName.GENERAL_CONVERSATION:
+        return "General conversational or assistant capability inquiry."
+    return f"Classified user request under '{llm_output.intent.value}'."
+
+
+def validate_intent_output(
+    normalized_query: str,
+    llm_output: LLMIntentOutput,
+    *,
+    min_confidence: float = 0.55,
+) -> IntentDetectionResult:
+    """Enforce INTENT_CATALOG invariants and resolve contradictory model outputs."""
+    definition = INTENT_CATALOG[llm_output.intent]
+    entities = llm_output.entities
+    is_low_confidence = llm_output.confidence < min_confidence
+    classification_summary = _ensure_safe_summary(llm_output)
+
+    if llm_output.intent == IntentName.UNSUPPORTED:
+        return IntentDetectionResult(
+            normalized_query=normalized_query,
+            intent=IntentName.UNSUPPORTED,
+            entities=entities,
+            required_parameters_missing=[],
+            requires_clarification=False,
+            clarification_question=None,
+            is_supported=False,
+            confidence=llm_output.confidence,
+            is_low_confidence=is_low_confidence,
+            classification_summary=classification_summary,
+        )
+
+    if llm_output.intent == IntentName.GENERAL_CONVERSATION:
+        return IntentDetectionResult(
+            normalized_query=normalized_query,
+            intent=IntentName.GENERAL_CONVERSATION,
+            entities=entities,
+            required_parameters_missing=[],
+            requires_clarification=False,
+            clarification_question=None,
+            is_supported=True,
+            confidence=llm_output.confidence,
+            is_low_confidence=is_low_confidence,
+            classification_summary=classification_summary,
+        )
+
+    # Collect missing parameter groups deterministically without duplicates.
+    missing_by_name: dict[str, MissingParameterGroup] = {}
+
+    for group in definition.required_groups:
+        if not _group_satisfied(group, entities):
+            missing_by_name[group.parameter_group] = group
+
+    for field_name in llm_output.required_parameters_missing:
+        group = FIELD_TO_PARAMETER_GROUP.get(field_name)
+        if group is not None and not _group_satisfied(group, entities):
+            missing_by_name[group.parameter_group] = group
+
+    # If get_department_info has an unresolved reference (e.g., "that department")
+    # or was flagged for clarification without a department_name, represent the missing group.
+    if llm_output.intent == IntentName.GET_DEPARTMENT_INFO and entities.department_name is None:
+        if llm_output.requires_clarification or _UNRESOLVED_DEPT_REF_RE.search(normalized_query):
+            dept_group = PARAMETER_GROUPS["department_identifier"]
+            missing_by_name[dept_group.parameter_group] = dept_group
+
+    missing_groups = list(missing_by_name.values())
+
+    if llm_output.intent == IntentName.AMBIGUOUS:
+        requires_clarification = True
+    else:
+        requires_clarification = bool(missing_groups) or llm_output.requires_clarification
+
+    if requires_clarification:
+        clarification_question = (
+            llm_output.clarification_question
+            or _build_fallback_clarification(llm_output.intent, missing_groups)
+        )
+    else:
+        clarification_question = None
+
+    return IntentDetectionResult(
+        normalized_query=normalized_query,
+        intent=llm_output.intent,
+        entities=entities,
+        required_parameters_missing=missing_groups,
+        requires_clarification=requires_clarification,
+        clarification_question=clarification_question,
+        is_supported=definition.is_supported_intent,
+        confidence=llm_output.confidence,
+        is_low_confidence=is_low_confidence,
+        classification_summary=classification_summary,
+    )

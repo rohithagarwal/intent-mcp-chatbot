@@ -1,0 +1,60 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://localhost, https://127.0.0.1 {
+	tls internal
+
+	@backend_routes {
+		path /api/* /health /health/ready
+	}
+
+	# Proxy API and health routes to the internal FastAPI backend.
+	# FastAPI owns /api/* CSP, Cache-Control: no-store, X-Request-ID, and error sanitization.
+	handle @backend_routes {
+		request_body {
+			max_size 32KB
+		}
+
+		reverse_proxy backend:8000 {
+			flush_interval -1
+
+			# Overwrite forwarded headers cleanly; never trust spoofed client X-Forwarded-Proto.
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 150s
+				read_timeout 150s
+				write_timeout 30s
+			}
+		}
+	}
+
+	# Serve compiled React SPA assets via the internal nginx container.
+	# Note: HSTS is intentionally omitted on localhost so local HTTP Vite dev (http://localhost:5173)
+	# is not browser-locked to HTTPS. Public online domains (Stage 9D+) enable HSTS via APP_ENV=production.
+	handle {
+		header {
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+			-Server
+		}
+
+		reverse_proxy frontend:8080 {
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}
+
+http://localhost, http://127.0.0.1 {
+	redir https://localhost:{$DEMO_HTTPS_PORT:8443}{uri} 308
+}
