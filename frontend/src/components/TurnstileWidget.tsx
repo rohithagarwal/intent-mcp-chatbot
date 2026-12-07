@@ -6,6 +6,7 @@ interface TurnstileApi {
     options: {
       sitekey: string;
       action?: string;
+      theme?: "light" | "dark" | "auto";
       callback?: (token: string) => void;
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
@@ -103,6 +104,7 @@ export function TurnstileWidget({
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: resolvedSiteKey,
           action: "chat_query",
+          theme: "light",
           callback: (token: string) => onTokenChangeRef.current(token),
           "expired-callback": () => onTokenChangeRef.current(null),
           "error-callback": () => onTokenChangeRef.current(null),
