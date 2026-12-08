@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChatComposer } from "./components/ChatComposer";
 import { ChatTimeline } from "./components/ChatTimeline";
 import { HeaderBar } from "./components/HeaderBar";
@@ -20,6 +21,7 @@ function ChatWorkspace() {
     clearSession,
     refreshMetadata,
   } = useChatContext();
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
 
   return (
     <div className="app-shell">
@@ -27,13 +29,14 @@ function ChatWorkspace() {
         health={state.health}
         hasTurns={state.turns.length > 0}
         isRequestInFlight={state.inFlight.active}
+        capabilitiesOpen={capabilitiesOpen}
+        capabilitiesCount={state.skills.items.length}
+        onToggleCapabilities={() => setCapabilitiesOpen((prev) => !prev)}
         onRefresh={() => void refreshMetadata()}
         onClearSession={clearSession}
       />
 
-      <div className="workspace-grid">
-        <SkillsSidebar skills={state.skills} />
-
+      <div className="workspace-shell">
         <main className="chat-main">
           <ChatTimeline
             turns={state.turns}
@@ -56,6 +59,23 @@ function ChatWorkspace() {
             onStopWaiting={stopWaiting}
           />
         </main>
+
+        {capabilitiesOpen ? (
+          <div
+            className="drawer-backdrop"
+            onClick={() => setCapabilitiesOpen(false)}
+          >
+            <div
+              className="drawer-panel"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <SkillsSidebar
+                skills={state.skills}
+                onClose={() => setCapabilitiesOpen(false)}
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

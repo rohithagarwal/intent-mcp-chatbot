@@ -1,9 +1,11 @@
+import { useState } from "react";
 import type { ChatTurn } from "../types/chat";
 import { CitationsPanel } from "./CitationsPanel";
 import { ClarificationCard } from "./ClarificationCard";
 import { ErrorBanner } from "./ErrorBanner";
 import { ExecutionTracePanel } from "./ExecutionTracePanel";
 import { GuardrailsPanel } from "./GuardrailsPanel";
+import { MarkdownContent } from "./MarkdownContent";
 import { StatusBanner } from "./StatusBanner";
 
 export interface MessageBubbleProps {
@@ -19,17 +21,14 @@ export function MessageBubble({
   onRetryQuery,
   onPrefillDraft,
 }: MessageBubbleProps) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [copiedAnswer, setCopiedAnswer] = useState(false);
+
   if (turn.role === "user") {
     return (
       <article className="turn-row turn-row--user" aria-label="User message">
-        <div className="turn-meta">
-          <span>You</span>
-          <span className="pill pill--mono pill--neutral">
-            {turn.clientRequestId}
-          </span>
-        </div>
         <div className="bubble bubble--user">
-          <p className="answer-text">{turn.query}</p>
+          <p className="user-query-text">{turn.query}</p>
         </div>
       </article>
     );
@@ -41,9 +40,6 @@ export function MessageBubble({
         className="turn-row turn-row--assistant"
         aria-label="Assistant error"
       >
-        <div className="turn-meta">
-          <span>Assistant</span>
-        </div>
         <div className="bubble bubble--assistant">
           <ErrorBanner
             turn={turn}
@@ -59,31 +55,32 @@ export function MessageBubble({
   const isInputBlocked =
     response.status === "blocked" &&
     response.intent_result.normalized_query === "[BLOCKED_BY_GUARDRAILS]";
+  const showAttentionBanner =
+    response.status !== "completed" && response.status !== "clarification_required";
+
+  const handleCopyAnswer = async () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(response.answer).catch(() => undefined);
+      setCopiedAnswer(true);
+      window.setTimeout(() => setCopiedAnswer(false), 1800);
+    }
+  };
 
   return (
     <article
       className="turn-row turn-row--assistant"
       aria-label="Assistant response"
     >
-      <div className="turn-meta">
-        <span>Assistant</span>
-        <span className="pill pill--mono pill--neutral">{requestId}</span>
-        {response.selected_skills.length > 0 ? (
-          <span>Skills: {response.selected_skills.join(", ")}</span>
-        ) : null}
-      </div>
-
       <div className="bubble bubble--assistant">
-        <StatusBanner response={response} />
+        {showAttentionBanner ? <StatusBanner response={response} /> : null}
 
         {isInputBlocked ? (
-          <p className="sidebar-note">
-            Input screened before intent classification (
-            <code>[BLOCKED_BY_GUARDRAILS]</code>).
+          <p className="blocked-note">
+            Blocked before processing due to safety policy constraints.
           </p>
         ) : null}
 
-        <p className="answer-text">{response.answer}</p>
+        <MarkdownContent content={response.answer} />
 
         <ClarificationCard
           response={response}
@@ -92,13 +89,53 @@ export function MessageBubble({
 
         <CitationsPanel sources={response.sources} status={response.status} />
 
-        <GuardrailsPanel guardrails={response.execution_trace.guardrails} />
+        <div className="turn-footer-actions">
+          <div className="turn-footer-left">
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => void handleCopyAnswer()}
+            >
+              {copiedAnswer ? "Copied" : "Copy"}
+            </button>
 
-        <ExecutionTracePanel
-          trace={response.execution_trace}
-          intentResult={response.intent_result}
-          usage={response.usage}
-        />
+            <button
+              type="button"
+              className="btn-link"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((prev) => !prev)}
+            >
+              {detailsOpen ? "Hide details" : "Details"}
+            </button>
+
+            {response.used_synthesis_fallback ? (
+              <span className="turn-footnote">Deterministic summary</span>
+            ) : null}
+          </div>
+        </div>
+
+        {detailsOpen ? (
+          <div className="details-drawer">
+            <div className="details-meta-row">
+              <span>
+                Request ID: <code>{requestId}</code>
+              </span>
+              {response.selected_skills.length > 0 ? (
+                <span>Skills: {response.selected_skills.join(", ")}</span>
+              ) : null}
+            </div>
+
+            {!showAttentionBanner ? <StatusBanner response={response} /> : null}
+
+            <GuardrailsPanel guardrails={response.execution_trace.guardrails} />
+
+            <ExecutionTracePanel
+              trace={response.execution_trace}
+              intentResult={response.intent_result}
+              usage={response.usage}
+            />
+          </div>
+        ) : null}
       </div>
     </article>
   );

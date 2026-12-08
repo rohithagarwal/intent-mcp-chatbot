@@ -38,10 +38,13 @@ describe("App interactive flows", () => {
     expect(
       await screen.findByText(/Backend Healthy \(v0\.1\.0\)/i),
     ).toBeInTheDocument();
+
+    // Capabilities drawer starts collapsed for a clean chat workspace, opens on click
+    expect(screen.queryByText("database")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Capabilities \(2\)/i }));
     expect(screen.getByText("database")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Stateless per query • Transcript shown in this browser session only/i),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Close capabilities drawer/i }));
+    expect(screen.queryByText("database")).not.toBeInTheDocument();
 
     const textarea = screen.getByLabelText(/Enter a self-contained question/i);
     await user.type(textarea, "What is the leave policy?");
@@ -56,6 +59,13 @@ describe("App interactive flows", () => {
       "What is the leave policy?",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+
+    // Internal Guardrails & Execution Trace stay tucked behind Details until requested
+    expect(screen.queryByText(/Show guardrail checks/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Show execution trace/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Details$/i }));
+    expect(screen.getByText(/Show execution trace/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Hide details/i }));
 
     await user.click(screen.getByRole("button", { name: /Clear transcript/i }));
     expect(screen.getByText(/Ask a question to start/i)).toBeInTheDocument();

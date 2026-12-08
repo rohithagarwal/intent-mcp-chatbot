@@ -16,25 +16,38 @@ const CAPABILITY_LABELS: Record<IntentName, string> = {
 
 export interface SkillsSidebarProps {
   skills: SkillsState;
+  onClose?: () => void;
 }
 
 /**
- * Read-only sidebar displaying user-friendly skill metadata only.
+ * Read-only capabilities drawer displaying user-friendly skill metadata only.
  * Internal permissions, dependency graphs, operation schemas, and implementation
  * details are intentionally omitted from the UI.
  */
-export function SkillsSidebar({ skills }: SkillsSidebarProps) {
+export function SkillsSidebar({ skills, onClose }: SkillsSidebarProps) {
   return (
     <aside className="skills-sidebar" aria-label="Available assistant skills">
       <div className="sidebar-heading-row">
-        <h2 className="sidebar-heading">Available Skills</h2>
-        <span className="pill pill--neutral pill--mono">
-          {skills.items.length}
-        </span>
+        <div className="sidebar-heading-group">
+          <h2 className="sidebar-heading">Available Skills</h2>
+          <span className="pill pill--neutral pill--mono">
+            {skills.items.length}
+          </span>
+        </div>
+        {onClose ? (
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            onClick={onClose}
+            aria-label="Close capabilities drawer"
+          >
+            Close
+          </button>
+        ) : null}
       </div>
       <p className="sidebar-note">
-        Read-only catalog of backend capabilities. Each question is routed on
-        the server.
+        Read-only catalog of active workspace capabilities. All routing and
+        access checks run on the server.
       </p>
 
       {skills.status === "loading" ? (

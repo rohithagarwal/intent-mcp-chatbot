@@ -47,19 +47,53 @@ export function ChatComposer({
   return (
     <div className="composer-container">
       <form className="composer-form" onSubmit={handleSubmit}>
-        <label htmlFor="chat-query-input" className="sidebar-note">
-          Enter a self-contained question (Enter to send, Shift+Enter for new line)
+        <label htmlFor="chat-query-input" className="sr-only">
+          Enter a self-contained question
         </label>
-        <textarea
-          id="chat-query-input"
-          className="composer-textarea"
-          value={draftQuery}
-          onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask about employees, projects, tasks, customer activity, or policy documents..."
-          disabled={isRequestInFlight}
-          rows={3}
-        />
+
+        <div className="composer-box">
+          <textarea
+            id="chat-query-input"
+            className="composer-textarea"
+            value={draftQuery}
+            onChange={(e) => onDraftChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask a question about projects, employees, tasks, or policies..."
+            disabled={isRequestInFlight}
+            rows={2}
+          />
+
+          <div className="composer-bar">
+            <div className="composer-hints">
+              <span className={overLimit ? "composer-error" : undefined}>
+                {charCount} / {MAX_QUERY_LENGTH} characters
+              </span>
+              <span className="composer-session-hint">
+                Stateless session • Enter to send
+              </span>
+            </div>
+
+            <div className="composer-buttons">
+              {isRequestInFlight ? (
+                <button
+                  type="button"
+                  className="btn btn--sm btn--danger-outline"
+                  onClick={onStopWaiting}
+                >
+                  Stop waiting
+                </button>
+              ) : null}
+
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={isRequestInFlight}
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
 
         {validationError ? (
           <p className="composer-error" role="alert">
@@ -74,34 +108,6 @@ export function ChatComposer({
             onTokenChange={onTurnstileTokenChange}
           />
         ) : null}
-
-        <div className="composer-footer">
-          <div className="composer-hints">
-            <span className={overLimit ? "composer-error" : undefined}>
-              {charCount} / {MAX_QUERY_LENGTH} characters
-            </span>
-          </div>
-
-          <div className="composer-buttons">
-            {isRequestInFlight ? (
-              <button
-                type="button"
-                className="btn btn--danger-outline"
-                onClick={onStopWaiting}
-              >
-                Stop waiting
-              </button>
-            ) : null}
-
-            <button
-              type="submit"
-              className="btn btn--primary"
-              disabled={isRequestInFlight}
-            >
-              Send
-            </button>
-          </div>
-        </div>
       </form>
     </div>
   );

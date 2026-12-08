@@ -4,6 +4,9 @@ export interface HeaderBarProps {
   health: HealthState;
   hasTurns: boolean;
   isRequestInFlight: boolean;
+  capabilitiesOpen: boolean;
+  capabilitiesCount: number;
+  onToggleCapabilities: () => void;
   onRefresh: () => void;
   onClearSession: () => void;
 }
@@ -12,53 +15,63 @@ export function HeaderBar({
   health,
   hasTurns,
   isRequestInFlight,
+  capabilitiesOpen,
+  capabilitiesCount,
+  onToggleCapabilities,
   onRefresh,
   onClearSession,
 }: HeaderBarProps) {
-  const appTitle = health.data?.app_name || "Intent MCP Chatbot";
+  const appTitle = health.data?.app_name || "Intent MCP Assistant";
 
-  let healthLabel = "Checking backend...";
-  let healthToneClass = "pill--neutral";
+  let healthLabel = "Connecting...";
+  let healthToneClass = "status-dot--neutral";
   if (health.status === "ready" && health.data) {
     healthLabel = `Backend Healthy (v${health.data.version})`;
-    healthToneClass = "pill--success";
+    healthToneClass = "status-dot--success";
   } else if (health.status === "error") {
     healthLabel = "Backend Unreachable";
-    healthToneClass = "pill--danger";
+    healthToneClass = "status-dot--danger";
   }
 
   return (
     <header className="header-bar">
       <div className="header-brand">
         <div className="header-title-row">
+          <span className="brand-mark" aria-hidden="true">
+            <span className="brand-mark-inner" />
+          </span>
           <h1 className="header-title">{appTitle}</h1>
-          {health.data?.environment ? (
-            <span className="pill pill--info pill--mono">
-              {health.data.environment}
-            </span>
-          ) : null}
         </div>
-        <p className="header-subtitle">
-          {health.status === "error" && health.errorMessage && health.coldStartMaxAttempts > 0
-            ? health.errorMessage
-            : "Stateless per query • Transcript shown in this browser session only"}
-        </p>
+        {health.status === "error" && health.errorMessage ? (
+          <p className="header-subtitle header-subtitle--warn">
+            {health.errorMessage}
+          </p>
+        ) : null}
       </div>
 
       <div className="header-actions">
         <span
-          className={`pill ${healthToneClass}`}
+          className="status-indicator"
           role="status"
           aria-live="polite"
-          title={health.errorMessage ?? undefined}
+          title={health.errorMessage ?? "Stateless per query • Transcript shown in this browser session only"}
         >
-          <span className="health-dot" aria-hidden="true" />
-          {healthLabel}
+          <span className={`health-dot ${healthToneClass}`} aria-hidden="true" />
+          <span>{healthLabel}</span>
         </span>
 
         <button
           type="button"
-          className="btn btn--sm"
+          className="btn btn--sm btn--ghost"
+          aria-expanded={capabilitiesOpen}
+          onClick={onToggleCapabilities}
+        >
+          Capabilities{capabilitiesCount > 0 ? ` (${capabilitiesCount})` : ""}
+        </button>
+
+        <button
+          type="button"
+          className="btn btn--sm btn--ghost"
           onClick={onRefresh}
           disabled={health.status === "loading"}
         >
