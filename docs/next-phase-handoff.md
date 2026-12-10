@@ -12,16 +12,17 @@ The existing Prompt 2 implementation is preserved: custom intent/skill integrati
 - Added explicit production gating. `EMAIL_PRODUCTION_ENABLED` is off unless intentionally set and configuration validation requires PostgreSQL plus OIDC issuer/audience/JWKS.
 - Added private S3-compatible report artifact persistence with owner sidecars, integrity checks and restart rehydration; fake-S3 restart/ownership tests exercise it.
 - Added frontend in-memory token-provider injection. Provider sign-in is not selected or implemented.
-- Applied the additive email schema to Neon project's `production` branch. Created restricted role `email_app_role`; verified its database/schema access and email table CRUD grants, and verified it cannot create schemas. Stored its connection URL in Render `EMAIL_DATABASE_URL` without deploying.
+- Applied the additive email schema to Neon project's `production` branch. A live SQL query connected as `email_app_role` and confirmed it can read email drafts, has schema USAGE, and has no schema CREATE or `public` CREATE privilege. Stored its connection URL in Render `EMAIL_DATABASE_URL` without deploying.
 - Created a private Neon `email-report-artifacts` bucket and a scoped `storage:read`/`storage:write` credential. Saved bucket, endpoint, region and credentials as Render secret variables without deploying.
-- Final backend regression: 388 passed, 5 deselected. Focused email/report/OIDC/ownership/fake-S3 tests: 46 passed. Frontend: 48 passed; TypeScript and production build passed.
+- Neon branch inspection confirms the expected email tables, indexes and private bucket exist. Neon Auth is not enabled on the branch. Live app-level S3 upload/download and PostgreSQL process-restart tests remain pending.
+- Final backend regression: 389 passed, 5 deselected. Focused email/OIDC/ownership tests: 23 passed. Frontend: 48 passed; TypeScript and production build passed.
 
 ### Required user authorization / decisions
 
 1. Select an identity provider and complete its account-level login/OAuth setup. No provider is currently configured. The backend expects issuer, audience and JWKS URL; the frontend needs the selected SDK's login/callback implementation. Neon Auth is available as an option but is not enabled.
 2. Connect Cloudflare Pages management or complete dashboard authorization. No Cloudflare service plugin/tool is available in this session, so the deployed frontend project, API URL and redirect domains have not been verified.
 
-Do not ask for database passwords in chat. The restricted database URL has already been placed in Render's secret environment without a deploy. GitHub and Render integrations are connected; the matching GitHub repo is `rohithagarwal/intent-mcp-chatbot`, and the Render API service tracks `main` with auto-deploy on commit. No commit was pushed.
+Do not ask for database passwords in chat. The restricted database URL has already been placed in Render's secret environment without a deploy. GitHub and Render integrations are connected; the matching GitHub repo is `rohithagarwal/intent-mcp-chatbot`, and the Render API service tracks `main` with auto-deploy on commit. Reviewed changes are committed and pushed to `codex/email-assistant-production-readiness` at `ec7660a44ac5c308941eabb508452c5dce05366c`; `main` was not changed and no deployment was triggered. The existing untracked `artifacts/` directory was excluded.
 
 ### Still blocked / do not enable
 
