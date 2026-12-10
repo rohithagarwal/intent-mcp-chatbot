@@ -115,6 +115,9 @@ def build_default_skill_registry(
         ReportGenerationSkill(
             artifact_store=resolved_store,
             pii_redactor=pii_redactor,
+            require_authenticated_principal=bool(
+                settings and settings.app_env in {"production", "staging"}
+            ),
         )
     )
     production_email_disabled = bool(settings and settings.app_env == "production" and not settings.email_production_enabled)

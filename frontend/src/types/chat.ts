@@ -53,6 +53,7 @@ export type ChatTurn =
 
 export type ApiErrorCode =
   | "VALIDATION_ERROR"
+  | "UNAUTHORIZED"
   | "FORBIDDEN"
   | "RATE_LIMITED"
   | "TIMEOUT"

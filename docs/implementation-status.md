@@ -18,9 +18,10 @@ This production-readiness change adds:
 - Neon production branch `production` was inspected. Its `neondb` database had no application tables before this work; the shared synthetic workplace records remain unchanged in the project data source.
 - An additive schema was applied under `email_assistant` with tables for drafts, versions, approvals, mock deliveries and audit events, plus owner-oriented indexes.
 - `email_app_role` was created with Neon `read_write` access scoped to `neondb` and the `email_assistant` schema. A live query connected as that role and verified schema USAGE, draft-table CRUD, and no schema CREATE or `public` CREATE permission.
-- Its connection URL was saved as Render secret variable `EMAIL_DATABASE_URL` on `intent-mcp-chatbot-api` with deployment disabled. The value was not displayed. `EMAIL_PRODUCTION_ENABLED` is not set, so the feature remains disabled in production.
+- Its connection URL was saved as Render secret variable `EMAIL_DATABASE_URL` on `intent-mcp-chatbot-api` with deployment disabled. The value was not displayed. `EMAIL_PRODUCTION_ENABLED=false` is explicitly set, so production email operations remain disabled.
 - Neon Object Storage is enabled in the project's `us-east-2` region. Created a private `email-report-artifacts` bucket and a branch-scoped `storage:read`/`storage:write` credential. Saved the bucket, endpoint, region and credential parts in Render secret environment variables with deployment disabled; values were not displayed.
-- Neon inspection confirms the five email tables, required indexes and private bucket exist. The role was exercised through a live query. Render service is configured for the repository's `main` branch with automatic deploy on commit. Auth0 account configuration and Cloudflare Pages authorization are pending; no deployment was started.
+- Neon inspection confirms the five email tables, required indexes and private bucket exist. The role was exercised through a live query. Render service is configured for the repository's `main` branch with automatic deploy on commit. Auth0 is configured with the `Intent MCP Chatbot API` audience, RS256, one-hour access-token lifetime, and the existing `Default App` client. The app has local and Pages callback/logout/origin URLs, and its API audience access is authorized without custom scopes.
+- Render now has the Auth0 issuer, audience and JWKS URL saved with deployment disabled. Cloudflare Pages production build variables for the Auth0 domain, client ID, audience and logout URI are saved and take effect only on a later deployment. No deployment was started.
 
 ## Verification
 
@@ -31,10 +32,10 @@ This production-readiness change adds:
 
 ## Remaining Production Blockers
 
-- Auth0 dashboard login is complete and live OpenID discovery/JWKS retrieval succeeded for the selected tenant (`RS256` is advertised and signing keys are published). No Auth0 client/API changes have been made yet. The dashboard reports the application/SSO-integration limit reached and surfaces a `Default App` (Generic); approval is pending to repurpose it. Approval is also pending to create the chatbot's custom API audience. Planned redirect configuration uses the known production Pages origin `https://intent-mcp-chatbot.pages.dev` plus local development `http://localhost:5173`.
-- Cloudflare Pages has no connected management tool in this session. Plugin search returned no Cloudflare or Auth0 integration; Cloudflare dashboard authorization is pending.
+- Auth0 tenant configuration is complete. Live discovery/JWKS retrieval succeeded; the API is configured for the selected tenant and `Default App` has the exact local and production redirect/logout/origin URLs. A live end-user authorization-code callback has not yet been verified.
+- Cloudflare Pages configuration access is connected. Production Auth0 build variables are saved but have not been applied by a deployment. Pages currently serves a build from `main`; the feature branch has not been merged.
 - Render database and artifact storage secrets are saved but not active in a deployment. The feature branch is pushed, but no backend deployment has run.
-- No live Auth0 sign-in, provider-authenticated live-bucket upload/download, backend process-restart test against Neon, or deployed React workflow has been run. Auth0 dashboard authorization and Cloudflare access are pending.
+- No live Auth0 sign-in, provider-authenticated live-bucket upload/download, backend process-restart test against Neon, or deployed React workflow has been run. Render OIDC settings and Cloudflare Pages build settings take effect only on a future deploy.
 - No deployed ownership test or production mock delivery has been run.
 - The current OIDC permissions are server-configured for the app, not mapped to provider groups/roles per user. Define an authorization policy before allowing users with different roles.
 

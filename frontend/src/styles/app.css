@@ -1119,3 +1119,10 @@
 .email-draft-card textarea { width: 100%; min-height: 10rem; }
 .email-draft-body { white-space: pre-wrap; }
 .email-draft-actions { justify-content: flex-start; margin-top: .75rem; }
+.email-draft-form { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
+.email-draft-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; font-weight: 600; }
+.email-draft-form input, .email-draft-form select { padding: 0.35rem 0.5rem; border: 1px solid var(--border-color, #d1d5db); border-radius: 0.4rem; font: inherit; }
+.email-attachments-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.email-attachments-list li { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.email-history-panel { margin-top: 0.75rem; padding-top: 0.65rem; border-top: 1px solid var(--border-subtle, #e5e7eb); font-size: 0.78rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.email-delivery-note { margin-top: 0.5rem; font-size: 0.8rem; font-weight: 500; color: var(--status-success-text, #166534); }

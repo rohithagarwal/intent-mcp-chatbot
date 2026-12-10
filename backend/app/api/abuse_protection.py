@@ -392,6 +392,34 @@ def _get_or_init_turnstile_verifier(request: Request, settings: Settings) -> Tur
     return verifier
 
 
+async def enforce_rate_limit_only(request: Request, settings: Settings) -> None:
+    """Enforce per-IP rate limiting on secondary API endpoints without Turnstile re-challenge."""
+    if not settings.rate_limit_enabled:
+        return
+    trusted_networks = getattr(request.app.state, "trusted_proxy_networks", None)
+    if trusted_networks is None:
+        trusted_networks = parse_trusted_networks(settings.trusted_proxy_ips)
+    client_ip = extract_client_ip(request, trusted_networks)
+    limiter: InMemoryRateLimiter | None = getattr(request.app.state, "rate_limiter", None)
+    if limiter is None:
+        limiter = InMemoryRateLimiter(
+            requests_per_minute=settings.rate_limit_requests_per_minute,
+            burst=settings.rate_limit_burst,
+        )
+        request.app.state.rate_limiter = limiter
+    allowed, retry_after = await limiter.check_limit(client_ip)
+    if not allowed:
+        _logger.warning(
+            "Public API rate limit exceeded",
+            extra={"path": request.url.path, "retry_after_seconds": retry_after},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded. Please retry shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
 async def enforce_public_abuse_protection(request: Request, settings: Settings) -> None:
     """Enforce Turnstile preflight, pre-verification per-IP limiter, Turnstile, and global rolling limit."""
     if (

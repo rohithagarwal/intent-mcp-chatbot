@@ -135,6 +135,15 @@ def validate_intent_output(
         if not has_scope_hint:
             missing_by_name[spec_group.parameter_group] = spec_group
 
+    # Enforce department clarification when recipient refers generically to a department head
+    # without specifying which department.
+    if llm_output.intent in {IntentName.DRAFT_EMAIL, IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL}:
+        rec_name = (entities.recipient_name or "").strip().casefold()
+        if rec_name and ("department head" in rec_name or "head of department" in rec_name or rec_name in {"dept head", "head"}):
+            if entities.department_name is None:
+                dept_group = PARAMETER_GROUPS["department_identifier"]
+                missing_by_name[dept_group.parameter_group] = dept_group
+
     missing_groups = list(missing_by_name.values())
 
     if llm_output.intent == IntentName.AMBIGUOUS:

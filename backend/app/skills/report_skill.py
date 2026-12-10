@@ -77,10 +77,12 @@ class ReportGenerationSkill(BaseSkill):
         artifact_store: SecureArtifactStore | None = None,
         dataset: WorkplaceDataset | None = None,
         pii_redactor: PIIRedactor | None = None,
+        require_authenticated_principal: bool = False,
     ) -> None:
         self._artifact_store = artifact_store or SecureArtifactStore()
         self._dataset = dataset
         self._pii_redactor = pii_redactor
+        self._require_authenticated_principal = require_authenticated_principal
 
     @property
     def artifact_store(self) -> SecureArtifactStore:
@@ -127,10 +129,20 @@ class ReportGenerationSkill(BaseSkill):
         context: ExecutionContext,
     ) -> SkillResult:
         """Validate report parameters, build analytics deterministically, and store artifact."""
+        if self._require_authenticated_principal and (not context.authenticated or not context.principal_id):
+            raise SkillExecutionError(
+                "Authenticated principal is required for production report generation."
+            )
+
         try:
             validated = ReportSkillInput.model_validate(skill_input)
         except ValidationError as exc:
             raise SkillExecutionError("Invalid report generation parameters.") from exc
+
+        if self._require_authenticated_principal and (not context.authenticated or not context.principal_id):
+            raise SkillExecutionError(
+                "Authenticated principal is required for production report generation."
+            )
 
         try:
             fmt = validate_and_resolve_format(validated.report_format)

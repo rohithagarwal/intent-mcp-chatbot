@@ -52,7 +52,10 @@ export function buildCloudflareHeadersFile(
   const turnstileOrigin = "https://challenges.cloudflare.com";
 
   const scriptSrc = turnstileEnabled ? `'self' ${turnstileOrigin}` : "'self'";
-  const frameSrc = turnstileEnabled ? turnstileOrigin : "'none'";
+  const frameSources: string[] = [];
+  if (turnstileEnabled) frameSources.push(turnstileOrigin);
+  if (auth0Origin && !frameSources.includes(auth0Origin)) frameSources.push(auth0Origin);
+  const frameSrc = frameSources.length > 0 ? frameSources.join(" ") : "'none'";
   const connectSources = ["'self'"];
   if (backendOrigin && backendOrigin !== "null") {
     connectSources.push(backendOrigin);

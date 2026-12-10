@@ -225,14 +225,11 @@ class SecureArtifactStore:
             meta, file_path, created_mono, owner = entry
             if owner_principal is not None and owner != owner_principal:
                 raise ArtifactNotFoundError("Requested report artifact was not found or expired.")
-            expired = (
-                time.monotonic() - created_mono > self._ttl_seconds
-                if created_mono
-                else (datetime.now(timezone.utc) - datetime.fromisoformat(meta.created_at)).total_seconds() > self._ttl_seconds
-            )
-            if expired:
-                self._remove_entry_locked(cleaned_id)
-                raise ArtifactNotFoundError("Requested report artifact has expired.")
+            if file_path is not None:
+                expired = time.monotonic() - created_mono > self._ttl_seconds
+                if expired:
+                    self._remove_entry_locked(cleaned_id)
+                    raise ArtifactNotFoundError("Requested report artifact has expired.")
 
             if file_path is None and self._s3_client is not None:
                 try:
@@ -303,3 +300,72 @@ class SecureArtifactStore:
         response = getattr(exc, "response", None)
         error = response.get("Error", {}) if isinstance(response, dict) else {}
         return error.get("Code") in {"NoSuchKey", "404", "NotFound"}
+
+    def delete_artifact(self, artifact_id: str, owner_principal: str | None = None) -> bool:
+        """Delete an artifact safely if owned by owner_principal."""
+        cleaned_id = artifact_id.strip()
+        if not ARTIFACT_ID_RE.match(cleaned_id):
+            return False
+        with self._lock:
+            entry = self._entries.get(cleaned_id)
+            if entry is not None:
+                _, _, _, owner = entry
+                if owner_principal is not None and owner != owner_principal:
+                    raise ArtifactNotFoundError("Requested report artifact was not found or expired.")
+                self._remove_entry_locked(cleaned_id)
+            if self._s3_client is not None:
+                base_key = f"reports/{cleaned_id}"
+                if owner_principal is not None and entry is None:
+                    try:
+                        resp = self._s3_client.get_object(Bucket=self._s3_bucket, Key=f"{base_key}/metadata.json")
+                        sidecar = json.loads(resp["Body"].read())
+                        if sidecar.get("owner_principal") != owner_principal:
+                            raise ArtifactNotFoundError("Requested report artifact was not found or expired.")
+                    except ArtifactNotFoundError:
+                        raise
+                    except Exception as exc:
+                        if self._is_missing_s3_object(exc):
+                            return False
+                        raise ArtifactAccessError("Artifact storage is temporarily unavailable.") from exc
+                for suffix in ("content", "metadata.json"):
+                    try:
+                        self._s3_client.delete_object(Bucket=self._s3_bucket, Key=f"{base_key}/{suffix}")
+                    except Exception:
+                        pass
+                return True
+            return entry is not None
+
+    def cleanup_unreferenced_s3_artifacts(
+        self,
+        referenced_artifact_ids: set[str],
+        *,
+        max_age_seconds: float | None = None,
+    ) -> int:
+        """Delete orphaned S3 artifacts not referenced by any active email draft."""
+        if self._s3_client is None or not hasattr(self._s3_client, "list_objects_v2"):
+            return 0
+        age_limit = self._ttl_seconds if max_age_seconds is None else max(0.0, float(max_age_seconds))
+        listed = self._s3_client.list_objects_v2(Bucket=self._s3_bucket, Prefix="reports/")
+        removed = 0
+        now = datetime.now(timezone.utc)
+        for obj in listed.get("Contents", []):
+            key = str(obj.get("Key", ""))
+            if not key.endswith("/metadata.json"):
+                continue
+            parts = key.split("/")
+            if len(parts) != 3:
+                continue
+            artifact_id = parts[1]
+            if artifact_id in referenced_artifact_ids:
+                continue
+            try:
+                resp = self._s3_client.get_object(Bucket=self._s3_bucket, Key=key)
+                sidecar = json.loads(resp["Body"].read())
+                meta = ReportArtifactMetadata.model_validate(sidecar["artifact"])
+                age = (now - datetime.fromisoformat(meta.created_at)).total_seconds()
+                if age >= age_limit:
+                    self.delete_artifact(artifact_id)
+                    removed += 1
+            except Exception:
+                continue
+        return removed

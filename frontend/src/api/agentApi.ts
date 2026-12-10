@@ -10,8 +10,12 @@ import {
 } from "../schemas/apiSchemas";
 import { toPublicSkillSummary, type PublicSkillSummary } from "../types/chat";
 import { validateAndNormalizeQuery } from "../utils/queryValidation";
-import { createSafeRequestId } from "../utils/requestId";
-import { ApiClientError, requestJson, resolveApiBaseUrl, type ApiRequestOptions } from "./client";
+import {
+  ApiClientError,
+  requestAuthorizedBlob,
+  requestJson,
+  type ApiRequestOptions,
+} from "./client";
 
 export async function fetchHealth(
   options: ApiRequestOptions = {},
@@ -78,6 +82,16 @@ export async function sendChatQuery(
 }
 
 const SAFE_DOWNLOAD_PATH_RE = /^\/api\/v1\/reports\/rep_[A-Za-z0-9_-]{20,48}\/download$/;
+const SAFE_ARTIFACT_ID_RE = /^rep_[A-Za-z0-9_-]{20,48}$/;
+
+function extractFilenameFromDisposition(
+  header: string | null,
+  fallback: string,
+): string {
+  if (!header) return fallback;
+  const match = /filename="([^"\\/\r\n]+)"/i.exec(header);
+  return match?.[1] ? match[1] : fallback;
+}
 
 export async function downloadReportArtifact(
   artifact: ReportArtifactMetadata,
@@ -90,39 +104,36 @@ export async function downloadReportArtifact(
     });
   }
 
-  const fetchFn = options.fetchImpl ?? fetch;
-  const baseUrl = resolveApiBaseUrl(options.baseUrl);
-  const url = `${baseUrl}${artifact.download_url}`;
-  const reqId = options.requestId ?? createSafeRequestId();
-
-  let response: Response;
-  try {
-    response = await fetchFn(url, {
-      method: "GET",
-      headers: {
-        "X-Request-ID": reqId,
-      },
-      signal: options.signal,
-    });
-  } catch (err) {
-    throw new ApiClientError("Unable to download report artifact.", {
-      code: "NETWORK_ERROR",
-      requestId: reqId,
-    });
-  }
-
-  if (!response.ok) {
-    throw new ApiClientError(`Report download failed (HTTP ${response.status}).`, {
-      code: response.status === 403 ? "FORBIDDEN" : "SERVER_ERROR",
-      httpStatus: response.status,
-      requestId: reqId,
-    });
-  }
-
-  const blob = await response.blob();
+  const { blob, contentDisposition, requestId } = await requestAuthorizedBlob(
+    artifact.download_url,
+    options,
+  );
   return {
     blob,
-    filename: artifact.filename,
-    requestId: response.headers.get("X-Request-ID") ?? reqId,
+    filename: extractFilenameFromDisposition(contentDisposition, artifact.filename),
+    requestId,
+  };
+}
+
+export async function downloadArtifactById(
+  artifactId: string,
+  options: ApiRequestOptions = {},
+): Promise<{ blob: Blob; filename: string; requestId: string }> {
+  const cleaned = artifactId.trim();
+  if (!SAFE_ARTIFACT_ID_RE.test(cleaned)) {
+    throw new ApiClientError("Invalid report artifact identifier.", {
+      code: "VALIDATION_ERROR",
+      requestId: options.requestId ?? null,
+    });
+  }
+
+  const { blob, contentDisposition, requestId } = await requestAuthorizedBlob(
+    `/api/v1/reports/${encodeURIComponent(cleaned)}/download`,
+    options,
+  );
+  return {
+    blob,
+    filename: extractFilenameFromDisposition(contentDisposition, cleaned),
+    requestId,
   };
 }
