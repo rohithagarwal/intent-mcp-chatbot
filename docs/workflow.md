@@ -1,5 +1,11 @@
 # End-to-End Request Lifecycle & Failure Paths
 
+## Email draft and report attachment ownership
+
+The combined report/email intent uses the existing retrieval and report skills. `ReportGenerationSkill` writes to the local symlink-safe store in development or to a private S3-compatible bucket when configured. The artifact byte object and a metadata sidecar (including owner principal) use fixed opaque keys under `reports/<artifact_id>/`; download and attachment paths recheck principal ownership and content hash. The email API owner-scopes create/list/read/edit/approve/cancel/delete and mock history. Approval binds the content digest for the current draft version; send remains a separate mock-only action.
+
+In production, JWT validation uses the configured OIDC JWKS and backend-assigned permissions. The React API client requests an access token from a provider callback; no provider sign-in flow is currently configured. Production email remains disabled until an identity provider is selected, the provider-specific frontend flow is implemented, and live Neon PostgreSQL/object-storage restart checks pass.
+
 This document traces the complete 17-step execution lifecycle of a user query through the React frontend, Caddy proxy, FastAPI backend, Guardrails, Intent Detection, Custom Skill-Based Agent, MCP servers, and Gemini.
 
 ---
@@ -88,3 +94,8 @@ sequenceDiagram
 | **Partial Multi-Skill Execution** | E.g., `database` succeeds while `document` crashes/times out → `database="success"`, `document="failed"`, `business="skipped"`, `status="partial"` with honest `OutputGrounder` enforcement. |
 | **Gemini Synthesis Failure / Grounding Violation** | `LLMError` during synthesis or fabricated citation caught by `OutputGrounder` → triggers `_build_deterministic_fallback_answer()` (`used_synthesis_fallback=True`, `status="completed"` or `"partial"`). |
 | **Overload / Timeout / Size Violations** | Body `> 32KB` (`413`), invalid/over-length query (`422`), semaphore or MCP queue full (`503` + `Retry-After: 2`), route deadline exceeded (`504`), unhandled error (`500` sanitized). Frontend displays `ErrorBanner` with retry button and `X-Request-ID`. |
+# Email API workflow
+
+The separate `/api/v1/email` endpoints create and edit process-local drafts. A caller with server-derived `email:approve` permission explicitly approves a version; a separate `email:send` permission is required to run the mock provider. Edits clear approval. Mock delivery is idempotent per draft state and reports that no real email was delivered. See [email-assistant.md](email-assistant.md) for endpoints and limitations.
+
+For the composite report/email intent, the selector orders database and document dependencies before report generation, then binds the generated artifact ID into the email skill. The email skill validates the artifact from the shared secure store before attaching its ID to the draft.

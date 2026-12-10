@@ -32,6 +32,14 @@ export interface ApiRequestOptions {
   fetchImpl?: typeof fetch;
 }
 
+type AccessTokenProvider = () => Promise<string | null>;
+let accessTokenProvider: AccessTokenProvider | null = null;
+
+/** Install the selected identity SDK's in-memory token reader. Tokens are never persisted here. */
+export function configureAccessTokenProvider(provider: AccessTokenProvider | null): void {
+  accessTokenProvider = provider;
+}
+
 export function resolveApiBaseUrl(explicitBaseUrl?: string): string {
   const configured = explicitBaseUrl ?? import.meta.env.VITE_API_BASE_URL ?? "";
   return configured.trim().replace(/\/+$/, "");
@@ -64,7 +72,7 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
   path: string,
   schema: TSchema,
   options: ApiRequestOptions & {
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PUT" | "DELETE";
     body?: unknown;
   } = {},
 ): Promise<{ data: z.infer<TSchema>; requestId: string }> {
@@ -77,6 +85,10 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
     Accept: "application/json",
     "X-Request-ID": clientRequestId,
   };
+  if (accessTokenProvider) {
+    const accessToken = (await accessTokenProvider())?.trim();
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  }
   const trimmedTurnstile = options.turnstileToken?.trim();
   if (trimmedTurnstile) {
     headers["X-Turnstile-Token"] = trimmedTurnstile;

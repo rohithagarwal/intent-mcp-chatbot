@@ -47,6 +47,7 @@ If you want to understand every file, design decision, and request flow from scr
 
 - [System Architecture Reference](docs/architecture.md) | [Request Lifecycle](docs/workflow.md) | [Security & Guardrails](docs/security.md)
 - [Report Generation Guide](docs/report-generation.md) | [HTTP API Reference](docs/api_reference.md) | [MCP Reference](docs/mcp_reference.md) | [Deployment Guide](docs/deployment.md)
+- [Email Assistant (Mock Provider)](docs/email-assistant.md)
 - [Live Mentor Demo Guide](docs/mentor-demo-guide.md) | [Local Docker Demo Runbook](docs/mentor_demo.md) | [Mentor Technical Q&A](docs/mentor_technical_qa.md)
 - [Testing Documentation](docs/testing.md) | [Final Acceptance Report](docs/final-acceptance-report.md) | [Production Limitations](docs/production-limitations.md)
 

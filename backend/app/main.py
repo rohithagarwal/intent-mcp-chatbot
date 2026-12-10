@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import ipaddress
+from pathlib import Path
 import time
 import uuid
 from typing import Any, AsyncIterator, Callable
@@ -10,6 +11,8 @@ from typing import Any, AsyncIterator, Callable
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import boto3
+from botocore.config import Config as BotoConfig
 
 from app.agent.executor import SkillExecutor
 from app.agent.orchestrator import SkillBasedAgent
@@ -24,6 +27,7 @@ from app.api.health import router as health_router
 from app.api.intent import router as intent_router
 from app.api.llm import router as llm_router
 from app.api.reports import router as reports_router
+from app.api.email import router as email_router
 from app.config import Settings, get_settings
 from app.guardrails.pii import PIIRedactor
 from app.guardrails.service import create_guardrails_service
@@ -41,11 +45,13 @@ from app.middleware import (
 )
 from app.reports.storage import SecureArtifactStore
 from app.services.intent_service import IntentService
+from app.services.email_assistant import EmailAssistantService
 from app.services.llm_service import LLMService
 from app.skills.api_skill import APISkill
 from app.skills.business_skill import BusinessSkill
 from app.skills.database_skill import DatabaseSkill
 from app.skills.document_skill import DocumentSkill
+from app.skills.email_skill import EmailAssistantSkill
 from app.skills.report_skill import ReportGenerationSkill
 from app.skills.providers.mcp import (
     MCPAPIDataProvider,
@@ -73,6 +79,7 @@ def build_default_skill_registry(
     mcp_client_manager: MCPClientManager | None = None,
     artifact_store: SecureArtifactStore | None = None,
     pii_redactor: PIIRedactor | None = None,
+    email_service: EmailAssistantService | None = None,
 ) -> SkillRegistry:
     """Register Phase 4 skills, apply trusted enable/disable config, and validate all."""
     if mcp_client_manager is not None:
@@ -110,6 +117,16 @@ def build_default_skill_registry(
             pii_redactor=pii_redactor,
         )
     )
+    production_email_disabled = bool(settings and settings.app_env == "production" and not settings.email_production_enabled)
+    resolved_email_service = email_service
+    if resolved_email_service is None and not production_email_disabled:
+        resolved_email_service = EmailAssistantService()
+    registry.register(EmailAssistantSkill(
+        resolved_email_service,
+        artifact_store=resolved_store,
+        require_authenticated_principal=bool(settings and settings.app_env in {"production", "staging"}),
+        enabled=not (settings and settings.app_env == "production") or settings.email_production_enabled,
+    ))
     disabled_skills = list(settings.skills_disabled) if settings is not None else []
     if mcp_client_manager is not None:
         api_disabled_by_config = (
@@ -128,6 +145,36 @@ def build_default_skill_registry(
         )
     registry.validate_all()
     return registry
+
+
+def _create_artifact_store(settings: Settings) -> SecureArtifactStore:
+    """Create the private durable S3 adapter when its complete configuration exists."""
+    values = (
+        settings.email_artifact_bucket,
+        settings.aws_access_key_id,
+        settings.aws_secret_access_key,
+        settings.aws_endpoint_url_s3,
+        settings.aws_region,
+    )
+    if any(values) and not all(values):
+        raise RuntimeError("Neon artifact storage settings are incomplete.")
+    client = None
+    if all(values):
+        client = boto3.client(
+            "s3",
+            endpoint_url=settings.aws_endpoint_url_s3,
+            region_name=settings.aws_region,
+            aws_access_key_id=settings.aws_access_key_id.get_secret_value(),
+            aws_secret_access_key=settings.aws_secret_access_key.get_secret_value(),
+            config=BotoConfig(signature_version="s3v4", s3={"addressing_style": "path"}),
+        )
+    return SecureArtifactStore(
+        root_dir=settings.reports_artifact_dir,
+        max_artifacts=settings.reports_max_artifacts,
+        ttl_seconds=settings.reports_ttl_seconds,
+        s3_client=client,
+        s3_bucket=settings.email_artifact_bucket if client is not None else None,
+    )
 
 
 @asynccontextmanager
@@ -186,10 +233,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.mcp_client_manager = None
     app.state.skill_registry = None
-    app.state.artifact_store = SecureArtifactStore(
-        root_dir=settings.reports_artifact_dir,
-        max_artifacts=settings.reports_max_artifacts,
-        ttl_seconds=settings.reports_ttl_seconds,
+    app.state.artifact_store = _create_artifact_store(settings)
+    if settings.app_env == "production" and not settings.email_production_enabled:
+        # No local/ephemeral production fallback: email paths are disabled below.
+        app.state.email_assistant = None
+    else:
+        email_db = settings.email_database_path or str(Path(__file__).resolve().parents[1] / "data" / "email_assistant.sqlite3")
+        email_db_url = settings.email_database_url.get_secret_value() if settings.email_database_url and settings.email_production_enabled else None
+        app.state.email_assistant = EmailAssistantService(email_db, database_url=email_db_url)
+    app.state.email_operations_enabled = (
+        settings.app_env != "production" or settings.email_production_enabled
     )
     app.state.guardrails = None
     app.state.llm_service = None
@@ -257,6 +310,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             mcp_client_manager=mcp_manager,
             artifact_store=app.state.artifact_store,
             pii_redactor=bootstrap_guardrails.pii_redactor,
+            email_service=app.state.email_assistant,
         )
         app.state.skill_registry = skill_registry
         try:
@@ -355,6 +409,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
             finally:
                 app.state.llm_service = None
+        email_service_ref: EmailAssistantService | None = getattr(app.state, "email_assistant", None)
+        if email_service_ref is not None:
+            try:
+                email_service_ref.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.error(
+                    "Error closing email persistence connection during shutdown",
+                    extra={"error": type(exc).__name__},
+                )
         logger.info("Application shutting down")
 
 
@@ -462,6 +525,7 @@ def create_app(
         application.include_router(intent_router)
     application.include_router(agent_router)
     application.include_router(reports_router)
+    application.include_router(email_router)
     if resolved_settings.app_env == "development":
         application.include_router(llm_router)
     return application

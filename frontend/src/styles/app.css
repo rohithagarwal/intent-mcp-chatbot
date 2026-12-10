@@ -1056,3 +1056,11 @@
   font-size: 0.78rem;
   color: var(--status-danger-text);
 }
+.email-draft-card { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border-color, #d1d5db); border-radius: 0.75rem; background: var(--surface, #fff); }
+.email-draft-card header, .email-draft-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; }
+.email-draft-card dl { display: grid; grid-template-columns: 5rem 1fr; gap: .35rem .75rem; }
+.email-draft-card dt { font-weight: 600; }
+.email-draft-card dd { margin: 0; overflow-wrap: anywhere; }
+.email-draft-card textarea { width: 100%; min-height: 10rem; }
+.email-draft-body { white-space: pre-wrap; }
+.email-draft-actions { justify-content: flex-start; margin-top: .75rem; }

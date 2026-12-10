@@ -90,6 +90,14 @@ export function emptyEntities(overrides: Partial<IntentEntities> = {}): IntentEn
     end_date: null,
     group_by: null,
     sort_by: null,
+    recipient_name: null,
+    recipient_email: null,
+    email_subject: null,
+    email_purpose: null,
+    email_tone: null,
+    email_body: null,
+    draft_id: null,
+    artifact_id: null,
     ...overrides,
   };
 }
@@ -118,6 +126,7 @@ export function buildAgentResponseForStatus(
       "docs:Employee_Leave_Policy.pdf#p2 (Annual Leave) [CHK-0123456789ABCDEF0123456789ABCDEF]",
     ],
     generated_artifacts: [],
+    email_draft: null,
     execution_trace: {
       trace_id: "trace-001",
       request_id: "req-001",

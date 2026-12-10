@@ -24,6 +24,8 @@ class ExecutionContext(BaseModel):
 
     request_id: str = Field(min_length=1, max_length=64)
     granted_permissions: frozenset[str] = Field(default_factory=frozenset)
+    principal_id: str | None = Field(default=None, min_length=1, max_length=200)
+    authenticated: bool = False
 
 
 class InputBinding(BaseModel):
@@ -379,6 +381,31 @@ class ReportSkillOutput(BaseModel):
 
     operation: str
     artifact: ReportArtifactMetadata
+    artifact_id: str
     summary_metrics: dict[str, Any] = Field(default_factory=dict)
     sources: list[str] = Field(default_factory=list)
     is_synthetic: Literal[True] = True
+
+
+class EmailSkillInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["draft_email", "generate_report_and_draft_email"]
+    recipient_name: str | None = None
+    recipient_email: str | None = None
+    employee_id: str | None = None
+    department_name: str | None = None
+    email_subject: str | None = None
+    email_purpose: str | None = None
+    email_tone: str | None = None
+    email_body: str | None = None
+    project_name: str | None = None
+    project_id: str | None = None
+    project_status: str | None = None
+    artifact_id: str | None = None
+
+
+class EmailSkillOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["draft_email"]
+    draft: dict[str, Any]
+    is_synthetic: bool = True

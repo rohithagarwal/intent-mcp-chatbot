@@ -51,6 +51,7 @@ class DocumentSkill(BaseSkill):
             query_fallback_arg="search_query",
         ),
     }
+    _OPERATIONS[IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL] = _OPERATIONS[IntentName.GENERATE_REPORT]
 
     def __init__(
         self,

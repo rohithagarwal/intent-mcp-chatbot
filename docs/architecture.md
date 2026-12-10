@@ -2,6 +2,24 @@
 
 This document describes the verified runtime architecture of the **Intent-Based AI Chatbot with MCP** across Phases 1–9.
 
+The mock Email Assistant participates in the existing intent/skill execution graph. See [email-assistant.md](email-assistant.md) for workflow details and current limitations.
+
+Update: `draft_email` is now registered in the existing intent catalog and routed to `EmailAssistantSkill` by the standard selector/executor. Recipient and project context is resolved from the shared synthetic `WorkplaceDataset`; see [email-assistant.md](email-assistant.md) for exact supported relations and current limits.
+
+The combined report-and-email intent uses the same metadata-driven DAG: database/document skills feed the existing `ReportGenerationSkill`, whose opaque artifact ID is bound to `EmailAssistantSkill`. No parallel report generator or filesystem-path handoff was added.
+
+The orchestrator includes the email draft result in the existing `AgentChatResponse`; React renders it in the chat timeline and operates through `/api/v1/email`.
+
+## Email Persistence and Identity (Current Production Setup)
+
+Local development uses the SQLite email store. Production can use a separate `EMAIL_DATABASE_URL` PostgreSQL connection that targets the dedicated `email_assistant` schema; the MCP database connection remains read-only. The production branch has an additive schema for drafts, immutable versions, approvals, mock deliveries and audit events. Its restricted `email_app_role` can use and mutate only objects in that schema and cannot create schemas or tables. Reports can use a separate branch-scoped credential and private Neon Object Storage bucket; bytes and owner metadata are stored privately.
+
+The shared `ExecutionContext` now carries a verified principal and authentication state. When OIDC settings are present, the API validates JWT signature against cached JWKS and verifies issuer, audience, expiry, issued-at and subject. Email CRUD, approval, mock delivery, history, report artifact reads and downloads use principal ownership. The React API client can obtain a bearer token from a provider SDK through an in-memory token callback.
+
+Production email is guarded by the explicit `EMAIL_PRODUCTION_ENABLED` flag and requires PostgreSQL, private artifact storage and complete OIDC configuration. The React app does not yet include a provider-specific sign-in flow. Keep production email disabled until a provider is chosen and the configured database/object-storage services are exercised by the deployed app.
+
+Email lifecycle state currently uses an additive SQLite schema managed by `EmailAssistantService`; the existing Neon MCP server is read-only and is not used for these writes.
+
 ---
 
 ## 1. High-Level System Architecture

@@ -47,7 +47,7 @@ def test_list_registered_skills_endpoint() -> None:
         resp = client.get("/api/v1/agent/skills")
     assert resp.status_code == 200
     names = [item["name"] for item in resp.json()]
-    assert names == ["api", "business", "database", "document", "report_generation"]
+    assert names == ["api", "business", "database", "document", "email_assistant", "report_generation"]
 
 
 def test_agent_chat_rejects_client_supplied_permissions_and_invalid_queries() -> None:

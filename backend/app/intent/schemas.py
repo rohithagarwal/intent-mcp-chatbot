@@ -39,6 +39,8 @@ class IntentName(str, Enum):
     COMPARE_PROJECTS_WITH_POLICY = "compare_projects_with_policy"
     GET_DEPARTMENT_INFO = "get_department_info"
     GENERATE_REPORT = "generate_report"
+    DRAFT_EMAIL = "draft_email"
+    GENERATE_REPORT_AND_DRAFT_EMAIL = "generate_report_and_draft_email"
     GENERAL_CONVERSATION = "general_conversation"
     AMBIGUOUS = "ambiguous"
     UNSUPPORTED = "unsupported"
@@ -64,6 +66,14 @@ EntityFieldName = Literal[
     "end_date",
     "group_by",
     "sort_by",
+    "recipient_name",
+    "recipient_email",
+    "email_subject",
+    "email_purpose",
+    "email_tone",
+    "email_body",
+    "draft_id",
+    "artifact_id",
 ]
 
 
@@ -95,6 +105,14 @@ class IntentEntities(BaseModel):
     end_date: str | None = Field(default=None, max_length=32)
     group_by: str | None = Field(default=None, max_length=64)
     sort_by: str | None = Field(default=None, max_length=64)
+    recipient_name: str | None = Field(default=None, max_length=200)
+    recipient_email: str | None = Field(default=None, max_length=254)
+    email_subject: str | None = Field(default=None, max_length=200)
+    email_purpose: str | None = Field(default=None, max_length=500)
+    email_tone: str | None = Field(default=None, max_length=32)
+    email_body: str | None = Field(default=None, max_length=20000)
+    draft_id: str | None = Field(default=None, max_length=64)
+    artifact_id: str | None = Field(default=None, max_length=64)
 
     @field_validator(
         "employee_name",
@@ -112,6 +130,8 @@ class IntentEntities(BaseModel):
         "end_date",
         "group_by",
         "sort_by",
+        "recipient_name", "recipient_email", "email_subject", "email_purpose",
+        "email_tone", "email_body", "draft_id", "artifact_id",
         mode="before",
     )
     @classmethod

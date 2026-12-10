@@ -163,3 +163,6 @@ Mounted **only** when `APP_ENV == "development"` to test plain or structured Gem
 | `502 Bad Gateway` | `LLMAuthenticationError`, `LLMMalformedResponseError`, or `LLMProviderError` | Non-secret upstream error summary |
 | `503 Service Unavailable` | Route concurrency saturation, MCP queue backpressure, or uninitialized service | `Retry-After: 2` on concurrency/MCP saturation |
 | `504 Gateway Timeout` | `AGENT_REQUEST_TIMEOUT_SECONDS` (`120s`), `INTENT_REQUEST_TIMEOUT_SECONDS` (`45s`), or `LLMTimeoutError` | `"Agent request exceeded the maximum allowed execution time."` (or intent/LLM equivalent) |
+# Email API
+
+See [email-assistant.md](email-assistant.md) for the `/api/v1/email` draft, approval, send, cancel, and history endpoints. These are mock-provider endpoints and are not chat intent actions.

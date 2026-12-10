@@ -4,6 +4,7 @@ from functools import lru_cache
 import ipaddress
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -87,6 +88,17 @@ class Settings(BaseSettings):
     reports_artifact_dir: str | None = Field(default=None)
     reports_max_artifacts: int = Field(default=200, ge=10, le=5000)
     reports_ttl_seconds: float = Field(default=3600.0, ge=60.0, le=86400.0)
+    email_database_path: str | None = None
+    email_database_url: SecretStr | None = None
+    email_production_enabled: bool = False
+    email_artifact_bucket: str | None = None
+    aws_access_key_id: SecretStr | None = None
+    aws_secret_access_key: SecretStr | None = None
+    aws_endpoint_url_s3: str | None = None
+    aws_region: str | None = None
+    oidc_issuer: str | None = None
+    oidc_audience: str | None = None
+    oidc_jwks_url: str | None = None
 
     # Phase 5: Neon PostgreSQL & MCP Server Settings
     mcp_enabled: bool = Field(default=False)
@@ -171,6 +183,9 @@ class Settings(BaseSettings):
         "mcp_database_url",
         "neon_admin_database_url",
         "mcp_api_auth_token",
+        "email_database_url",
+        "aws_access_key_id",
+        "aws_secret_access_key",
         "turnstile_secret_key",
         "readiness_diagnostic_token",
         mode="before",
@@ -183,6 +198,31 @@ class Settings(BaseSettings):
         if isinstance(value, SecretStr) and not value.get_secret_value().strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def validate_oidc_configuration(self) -> "Settings":
+        oidc_fields = (self.oidc_issuer, self.oidc_audience, self.oidc_jwks_url)
+        if any(oidc_fields) and not all(oidc_fields):
+            raise ValueError("OIDC_ISSUER, OIDC_AUDIENCE, and OIDC_JWKS_URL must be configured together.")
+        if self.oidc_issuer and self.oidc_jwks_url:
+            issuer_url = urlparse(self.oidc_issuer)
+            jwks_url = urlparse(self.oidc_jwks_url)
+            if not issuer_url.netloc or issuer_url.scheme not in {"https", "http"}:
+                raise ValueError("OIDC_ISSUER must be an absolute HTTP(S) URL.")
+            if not jwks_url.netloc or jwks_url.scheme not in {"https", "http"}:
+                raise ValueError("OIDC_JWKS_URL must be an absolute HTTP(S) URL.")
+            if self.app_env == "production" and (issuer_url.scheme != "https" or jwks_url.scheme != "https"):
+                raise ValueError("Production OIDC issuer and JWKS URLs must use HTTPS.")
+        if self.email_production_enabled:
+            if self.app_env != "production":
+                raise ValueError("EMAIL_PRODUCTION_ENABLED may only be enabled in production.")
+            if self.email_database_url is None:
+                raise ValueError("EMAIL_DATABASE_URL is required to enable production email operations.")
+            if not all(oidc_fields):
+                raise ValueError("OIDC issuer, audience, and JWKS URL are required to enable production email operations.")
+            if not all((self.email_artifact_bucket, self.aws_access_key_id, self.aws_secret_access_key, self.aws_endpoint_url_s3, self.aws_region)):
+                raise ValueError("Private durable report artifact storage must be configured before enabling production email operations.")
+        return self
 
 
     @field_validator("mcp_api_base_url", mode="before")

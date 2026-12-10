@@ -557,6 +557,7 @@ class SkillBasedAgent:
                 final_trace = final_trace.model_copy(update={"guardrails": merged_summary})
 
         generated_artifacts: list[ReportArtifactMetadata] = []
+        email_draft: dict | None = None
         if final_status != "blocked":
             for step_res in active_bundle.results_by_step.values():
                 if step_res.skill_name == "report_generation":
@@ -565,6 +566,8 @@ class SkillBasedAgent:
                         generated_artifacts.append(
                             ReportArtifactMetadata.model_validate(raw_artifact)
                         )
+                if step_res.skill_name == "email_assistant":
+                    email_draft = step_res.data.get("draft")
 
         return AgentResult(
             answer=answer,
@@ -573,6 +576,7 @@ class SkillBasedAgent:
             selected_skills=selected_skills,
             sources=final_trace.sources,
             generated_artifacts=generated_artifacts,
+            email_draft=email_draft,
             execution_trace=final_trace,
             used_synthesis_fallback=used_fallback,
             usage=synth_usage or intent_exec.usage,

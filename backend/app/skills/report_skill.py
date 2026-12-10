@@ -69,6 +69,7 @@ class ReportGenerationSkill(BaseSkill):
             ),
         )
     }
+    _OPERATIONS[IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL] = _OPERATIONS[IntentName.GENERATE_REPORT]
 
     def __init__(
         self,
@@ -126,7 +127,6 @@ class ReportGenerationSkill(BaseSkill):
         context: ExecutionContext,
     ) -> SkillResult:
         """Validate report parameters, build analytics deterministically, and store artifact."""
-        del context
         try:
             validated = ReportSkillInput.model_validate(skill_input)
         except ValidationError as exc:
@@ -161,6 +161,7 @@ class ReportGenerationSkill(BaseSkill):
                 report_format=fmt,
                 record_count=len(bundle.rows),
                 payload=raw_bytes,
+                owner_principal=context.principal_id or "local-demo",
             )
         except (ReportGenerationError, ReportFormatError, ArtifactStorageError) as exc:
             raise SkillExecutionError(str(exc)) from exc
@@ -170,6 +171,7 @@ class ReportGenerationSkill(BaseSkill):
         output = ReportSkillOutput(
             operation="generate_report",
             artifact=artifact,
+            artifact_id=artifact.artifact_id,
             summary_metrics=bundle.summary_metrics,
             sources=bundle.citations,
             is_synthetic=True,
