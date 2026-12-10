@@ -3,13 +3,14 @@ import { ChatComposer } from "./components/ChatComposer";
 import { ChatTimeline } from "./components/ChatTimeline";
 import { HeaderBar } from "./components/HeaderBar";
 import { SkillsSidebar } from "./components/SkillsSidebar";
+import type { AuthSessionControls } from "./auth/Auth0Boundary";
 import {
   ChatProvider,
   useChatContext,
   type ChatApiClient,
 } from "./state/chatContext";
 
-function ChatWorkspace() {
+function ChatWorkspace({ auth }: { auth?: AuthSessionControls }) {
   const {
     state,
     turnstileSiteKey,
@@ -34,6 +35,7 @@ function ChatWorkspace() {
         onToggleCapabilities={() => setCapabilitiesOpen((prev) => !prev)}
         onRefresh={() => void refreshMetadata()}
         onClearSession={clearSession}
+        auth={auth}
       />
 
       <div className="workspace-shell">
@@ -85,12 +87,14 @@ export interface AppProps {
   apiClient?: Partial<ChatApiClient>;
   coldStartRetryDelaysMs?: number[];
   turnstileSiteKey?: string;
+  auth?: AuthSessionControls;
 }
 
 export function App({
   apiClient,
   coldStartRetryDelaysMs,
   turnstileSiteKey,
+  auth,
 }: AppProps = {}) {
   return (
     <ChatProvider
@@ -98,7 +102,7 @@ export function App({
       coldStartRetryDelaysMs={coldStartRetryDelaysMs}
       turnstileSiteKey={turnstileSiteKey}
     >
-      <ChatWorkspace />
+      <ChatWorkspace auth={auth} />
     </ChatProvider>
   );
 }

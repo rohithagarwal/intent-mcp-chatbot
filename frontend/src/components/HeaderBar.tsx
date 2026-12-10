@@ -1,4 +1,5 @@
 import type { HealthState } from "../state/chatContext";
+import type { AuthSessionControls } from "../auth/Auth0Boundary";
 
 export interface HeaderBarProps {
   health: HealthState;
@@ -9,6 +10,7 @@ export interface HeaderBarProps {
   onToggleCapabilities: () => void;
   onRefresh: () => void;
   onClearSession: () => void;
+  auth?: AuthSessionControls;
 }
 
 export function HeaderBar({
@@ -20,6 +22,7 @@ export function HeaderBar({
   onToggleCapabilities,
   onRefresh,
   onClearSession,
+  auth,
 }: HeaderBarProps) {
   const appTitle = health.data?.app_name || "Intent MCP Assistant";
 
@@ -86,6 +89,14 @@ export function HeaderBar({
         >
           Clear transcript
         </button>
+        {auth ? (
+          <div className="auth-user-actions">
+            {auth.userName ? <span className="auth-user-name">{auth.userName}</span> : null}
+            <button type="button" className="btn btn--sm btn--ghost" onClick={auth.logout}>
+              Sign out
+            </button>
+          </div>
+        ) : null}
       </div>
     </header>
   );

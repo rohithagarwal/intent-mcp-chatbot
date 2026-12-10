@@ -74,6 +74,61 @@
   flex-wrap: wrap;
 }
 
+.auth-user-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.auth-user-name {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  color: var(--text-primary);
+}
+
+.auth-card {
+  width: min(100%, 28rem);
+  padding: 2rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 1rem;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.auth-card h1 {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.6rem;
+}
+
+.auth-card p {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.auth-card .btn {
+  margin-top: 0.5rem;
+}
+
+.auth-eyebrow {
+  margin: 0;
+  color: var(--accent-strong) !important;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .status-indicator {
   display: inline-flex;
   align-items: center;

@@ -90,6 +90,68 @@ def test_oidc_rejects_bad_issuer_audience_expiry_or_subject(issuer_material, cla
     assert exc.value.status_code == 401
 
 
+def test_auth0_style_bearer_flow_authenticates_and_enforces_cross_user_draft_ownership(tmp_path, issuer_material):
+    from app.main import create_app
+
+    private_key, jwks = issuer_material
+    settings = Settings(
+        app_env="test", gemini_api_key=None,
+        email_database_path=str(tmp_path / "auth0-api.sqlite3"),
+        reports_artifact_dir=str(tmp_path / "reports"),
+        oidc_issuer="https://tenant.example.auth0.com/",
+        oidc_audience="https://api.example.test",
+        oidc_jwks_url="https://tenant.example.auth0.com/.well-known/jwks.json",
+        agent_granted_permissions=["email:draft"],
+    )
+    # Auth0 access tokens use the tenant issuer, custom API audience and a namespaced sub.
+    def auth0_token(subject: str, signing_key=private_key, *, expiry: int | None = None) -> str:
+        claims = {
+            "iss": settings.oidc_issuer,
+            "aud": settings.oidc_audience,
+            "sub": subject,
+            "iat": int(time.time()),
+            "exp": expiry if expiry is not None else int(time.time()) + 60,
+        }
+        return jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": "test-key"})
+
+    app = create_app(settings=settings)
+    async def jwks_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=jwks)
+    app.state.oidc_http_transport = httpx.MockTransport(jwks_handler)
+
+    with TestClient(app) as client:
+        alice = auth0_token("auth0|alice")
+        created = client.post(
+            "/api/v1/email/drafts",
+            headers={"Authorization": f"Bearer {alice}"},
+            json={"recipient": "manager@example.test", "subject": "Grounded", "body": "Verified details"},
+        )
+        assert created.status_code == 201
+        draft_id = created.json()["id"]
+
+        bob = auth0_token("auth0|bob")
+        assert client.get(f"/api/v1/email/drafts/{draft_id}", headers={"Authorization": f"Bearer {bob}"}).status_code == 404
+        assert client.get(f"/api/v1/email/drafts/{draft_id}", headers={"Authorization": f"Bearer {alice}"}).status_code == 200
+
+        expired = auth0_token("auth0|expired", expiry=int(time.time()) - 60)
+        assert client.post(
+            "/api/v1/email/drafts",
+            headers={"Authorization": f"Bearer {expired}"},
+            json={"recipient": "manager@example.test", "subject": "Expired", "body": "No access"},
+        ).status_code == 401
+
+        forged = auth0_token("auth0|forged", signing_key=rsa.generate_private_key(public_exponent=65537, key_size=2048))
+        assert client.post(
+            "/api/v1/email/drafts",
+            headers={"Authorization": f"Bearer {forged}"},
+            json={"recipient": "manager@example.test", "subject": "Forged", "body": "No access"},
+        ).status_code == 401
+        assert client.post(
+            "/api/v1/email/drafts",
+            json={"recipient": "manager@example.test", "subject": "Anonymous", "body": "No access"},
+        ).status_code == 401
+
+
 def test_email_drafts_and_audit_events_are_scoped_to_authenticated_principal(tmp_path):
     service = EmailAssistantService(tmp_path / "owned.sqlite3")
     payload = EmailDraftInput(recipient="lead@example.test", subject="Status", body="Verified update")

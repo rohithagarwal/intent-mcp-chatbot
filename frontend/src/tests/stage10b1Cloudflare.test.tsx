@@ -44,6 +44,16 @@ describe("Stage 10B-1 Cloudflare Pages headers & Turnstile integration", () => {
     ).toThrow(/require https:\/\//i);
   });
 
+  it("adds only the validated Auth0 origin to production connect-src", () => {
+    const headers = buildCloudflareHeadersFile(
+      "https://my-bot-api.onrender.com",
+      "",
+      "tenant.example.auth0.com",
+    );
+    expect(headers).toContain("connect-src 'self' https://my-bot-api.onrender.com https://tenant.example.auth0.com;");
+    expect(() => buildCloudflareHeadersFile("", "", "https://tenant.example.auth0.com/evil")).toThrow(/HTTPS origin/);
+  });
+
   it("attaches X-Turnstile-Token header while preserving strictly { query } payload and maps 403", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(buildAgentResponseForStatus("completed")), {
