@@ -31,7 +31,7 @@ This production-readiness change adds:
 
 ## Remaining Production Blockers
 
-- Auth0 SPA client and custom API are not yet configured. Auth0 dashboard login/authorization is pending. Configure issuer, audience, JWKS and the exact Cloudflare Pages callback/logout/web origins once actual URLs are known.
+- Auth0 dashboard login is complete and live OpenID discovery/JWKS retrieval succeeded for the selected tenant (`RS256` is advertised and signing keys are published). No Auth0 client/API changes have been made yet. The dashboard reports the application/SSO-integration limit reached and surfaces a `Default App` (Generic); approval is pending to repurpose it. Approval is also pending to create the chatbot's custom API audience. Planned redirect configuration uses the known production Pages origin `https://intent-mcp-chatbot.pages.dev` plus local development `http://localhost:5173`.
 - Cloudflare Pages has no connected management tool in this session. Plugin search returned no Cloudflare or Auth0 integration; Cloudflare dashboard authorization is pending.
 - Render database and artifact storage secrets are saved but not active in a deployment. The feature branch is pushed, but no backend deployment has run.
 - No live Auth0 sign-in, provider-authenticated live-bucket upload/download, backend process-restart test against Neon, or deployed React workflow has been run. Auth0 dashboard authorization and Cloudflare access are pending.
