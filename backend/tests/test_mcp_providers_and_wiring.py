@@ -389,7 +389,13 @@ class TestFastAPIMCPLifecycle:
             }
             resp = client.get("/api/v1/agent/skills")
             assert resp.status_code == 200
-            assert [s["name"] for s in resp.json()] == ["api", "business", "database", "document"]
+            assert [s["name"] for s in resp.json()] == [
+                "api",
+                "business",
+                "database",
+                "document",
+                "report_generation",
+            ]
 
             # Client-supplied permissions rejected at API boundary
             guardrails_svc = app.state.guardrails

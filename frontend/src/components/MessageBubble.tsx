@@ -6,6 +6,7 @@ import { ErrorBanner } from "./ErrorBanner";
 import { ExecutionTracePanel } from "./ExecutionTracePanel";
 import { GuardrailsPanel } from "./GuardrailsPanel";
 import { MarkdownContent } from "./MarkdownContent";
+import { ReportArtifactCard } from "./ReportArtifactCard";
 import { StatusBanner } from "./StatusBanner";
 
 export interface MessageBubbleProps {
@@ -86,6 +87,8 @@ export function MessageBubble({
           response={response}
           onPrefillDraft={onPrefillDraft}
         />
+
+        <ReportArtifactCard artifacts={response.generated_artifacts} />
 
         <CitationsPanel sources={response.sources} status={response.status} />
 

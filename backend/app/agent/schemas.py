@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.guardrails.schemas import GuardrailSummary
 from app.intent.schemas import IntentDetectionResult, IntentName
 from app.llm.schemas import LLMUsage
+from app.reports.schemas import ReportArtifactMetadata
 from app.skills.schemas import SkillResult
 
 
@@ -133,6 +134,7 @@ class AgentResult(BaseModel):
     selected_skills: list[str] = Field(default_factory=list)
     clarification_question: str | None = None
     sources: list[str] = Field(default_factory=list)
+    generated_artifacts: list[ReportArtifactMetadata] = Field(default_factory=list)
     execution_trace: ExecutionTrace
     used_synthesis_fallback: bool = False
     usage: LLMUsage | None = None

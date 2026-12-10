@@ -7,6 +7,8 @@ the same protocols will replace these in-memory implementations.
 
 from typing import Any
 
+from app.skills.providers.workplace_store import load_workplace_dataset
+
 _SYNTHETIC_EMPLOYEES: list[dict[str, Any]] = [
     {
         "employee_id": "EMP-101",
@@ -187,6 +189,28 @@ _SYNTHETIC_DOCUMENTS: list[dict[str, Any]] = [
 class SyntheticDatabaseDataProvider:
     """In-memory synthetic implementation of DatabaseDataProvider."""
 
+    _MAX_ROWS = 50
+
+    @staticmethod
+    def _employees() -> list[dict[str, Any]]:
+        ds = load_workplace_dataset()
+        return list(ds.employees) if ds is not None else _SYNTHETIC_EMPLOYEES
+
+    @staticmethod
+    def _projects() -> list[dict[str, Any]]:
+        ds = load_workplace_dataset()
+        return list(ds.projects) if ds is not None else _SYNTHETIC_PROJECTS
+
+    @staticmethod
+    def _tasks() -> list[dict[str, Any]]:
+        ds = load_workplace_dataset()
+        return list(ds.tasks) if ds is not None else _SYNTHETIC_TASKS
+
+    @staticmethod
+    def _departments() -> list[dict[str, Any]]:
+        ds = load_workplace_dataset()
+        return list(ds.departments) if ds is not None else _SYNTHETIC_DEPARTMENTS
+
     async def get_employee_details(
         self,
         *,
@@ -197,12 +221,23 @@ class SyntheticDatabaseDataProvider:
         name_q = employee_name.strip().lower() if employee_name else None
         id_q = employee_id.strip().lower() if employee_id else None
 
-        for emp in _SYNTHETIC_EMPLOYEES:
+        for emp in self._employees():
             if id_q and emp["employee_id"].lower() != id_q:
                 continue
             if name_q and name_q not in emp["name"].lower():
                 continue
-            results.append(dict(emp))
+            results.append(
+                {
+                    "employee_id": emp["employee_id"],
+                    "name": emp["name"],
+                    "role": emp["role"],
+                    "department": emp["department"],
+                    "email": emp["email"],
+                    "is_synthetic": True,
+                }
+            )
+            if len(results) >= self._MAX_ROWS:
+                break
         return results
 
     async def get_projects(
@@ -221,7 +256,7 @@ class SyntheticDatabaseDataProvider:
         dept_q = department_name.strip().lower() if department_name else None
         status_q = project_status.strip().lower() if project_status else None
 
-        for prj in _SYNTHETIC_PROJECTS:
+        for prj in self._projects():
             if emp_id_q and prj["owner_employee_id"].lower() != emp_id_q:
                 continue
             if emp_name_q and emp_name_q not in prj["owner_employee"].lower():
@@ -232,7 +267,20 @@ class SyntheticDatabaseDataProvider:
                 continue
             if status_q and status_q != "all" and prj["status"].lower() != status_q:
                 continue
-            results.append(dict(prj))
+            results.append(
+                {
+                    "project_id": prj["project_id"],
+                    "project_name": prj["project_name"],
+                    "owner_employee": prj["owner_employee"],
+                    "owner_employee_id": prj["owner_employee_id"],
+                    "status": prj["status"],
+                    "department": prj["department"],
+                    "deadline": prj["deadline"],
+                    "is_synthetic": True,
+                }
+            )
+            if len(results) >= self._MAX_ROWS:
+                break
         return results
 
     async def get_tasks(
@@ -245,7 +293,7 @@ class SyntheticDatabaseDataProvider:
     ) -> list[dict[str, Any]]:
         emp_name_q = employee_name.strip().lower() if employee_name else None
         if employee_id and not emp_name_q:
-            for emp in _SYNTHETIC_EMPLOYEES:
+            for emp in self._employees():
                 if emp["employee_id"].lower() == employee_id.strip().lower():
                     emp_name_q = emp["name"].lower()
                     break
@@ -254,14 +302,25 @@ class SyntheticDatabaseDataProvider:
         status_q = task_status.strip().lower() if task_status else None
 
         results: list[dict[str, Any]] = []
-        for task in _SYNTHETIC_TASKS:
+        for task in self._tasks():
             if proj_q and proj_q not in task["project_name"].lower():
                 continue
             if emp_name_q and emp_name_q not in task["assignee"].lower():
                 continue
             if status_q and status_q != "all" and task["status"].lower() != status_q:
                 continue
-            results.append(dict(task))
+            results.append(
+                {
+                    "task_id": task["task_id"],
+                    "title": task["title"],
+                    "project_name": task["project_name"],
+                    "assignee": task["assignee"],
+                    "status": task["status"],
+                    "is_synthetic": True,
+                }
+            )
+            if len(results) >= self._MAX_ROWS:
+                break
         return results
 
     async def get_department_info(
@@ -270,11 +329,22 @@ class SyntheticDatabaseDataProvider:
         department_name: str | None = None,
     ) -> list[dict[str, Any]]:
         dept_q = department_name.strip().lower() if department_name else None
-        return [
-            dict(dept)
-            for dept in _SYNTHETIC_DEPARTMENTS
-            if not dept_q or dept_q in dept["department_name"].lower()
-        ]
+        results: list[dict[str, Any]] = []
+        for dept in self._departments():
+            if dept_q and dept_q not in dept["department_name"].lower():
+                continue
+            results.append(
+                {
+                    "department_name": dept["department_name"],
+                    "head": dept["head"],
+                    "employee_count": dept["employee_count"],
+                    "active_projects_count": dept["active_projects_count"],
+                    "is_synthetic": True,
+                }
+            )
+            if len(results) >= self._MAX_ROWS:
+                break
+        return results
 
 
 class SyntheticAPIDataProvider:

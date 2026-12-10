@@ -133,6 +133,7 @@ def test_registry_register_unregister_enable_disable_and_unknown_config() -> Non
         "business",
         "database",
         "document",
+        "report_generation",
     ]
 
     # Cannot unregister 'database' while 'business' depends on it unless force=True
@@ -759,21 +760,23 @@ def test_concurrent_requests_remain_isolated_with_stateless_skills() -> None:
 
 def test_safe_unregister_normal_forced_cascade_and_disabled_dependents() -> None:
     """Unregister blocks enabled dependents unless force=True, cascades disable, and allows disabled deps."""
-    # 1. Forced unregister cascades disable to 'business' so no enabled skill is left broken
+    # 1. Forced unregister cascades disable to 'business' and 'report_generation' so no enabled skill is left broken
     reg_forced = build_default_skill_registry()
     cascaded = reg_forced.unregister("database", force=True)
-    assert cascaded == ("business",)
+    assert cascaded == ("business", "report_generation")
     assert not reg_forced.has_skill("database")
     assert not reg_forced.is_enabled("business")
-    reg_forced.validate_all()  # Succeeds cleanly with 'business' safely disabled
+    assert not reg_forced.is_enabled("report_generation")
+    reg_forced.validate_all()  # Succeeds cleanly with dependents safely disabled
 
     # Cannot re-enable 'business' while its dependency 'database' is absent
     with pytest.raises(SkillDependencyError, match="not registered"):
         reg_forced.enable("business")
 
-    # 2. Normal unregister succeeds when dependent skill is already disabled
+    # 2. Normal unregister succeeds when dependent skills are already disabled
     reg_disabled_dep = build_default_skill_registry()
     reg_disabled_dep.disable("business")
+    reg_disabled_dep.disable("report_generation")
     cascaded_none = reg_disabled_dep.unregister("database", force=False)
     assert cascaded_none == ()
     assert not reg_disabled_dep.has_skill("database")

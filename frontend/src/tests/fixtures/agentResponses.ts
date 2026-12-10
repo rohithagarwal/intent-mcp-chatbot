@@ -74,6 +74,7 @@ export function emptyEntities(overrides: Partial<IntentEntities> = {}): IntentEn
     employee_name: null,
     employee_id: null,
     project_name: null,
+    project_id: null,
     project_status: null,
     department_name: null,
     customer_name: null,
@@ -83,6 +84,12 @@ export function emptyEntities(overrides: Partial<IntentEntities> = {}): IntentEn
     document_name: null,
     search_query: null,
     time_period: null,
+    report_type: null,
+    report_format: null,
+    start_date: null,
+    end_date: null,
+    group_by: null,
+    sort_by: null,
     ...overrides,
   };
 }
@@ -110,6 +117,7 @@ export function buildAgentResponseForStatus(
     sources: [
       "docs:Employee_Leave_Policy.pdf#p2 (Annual Leave) [CHK-0123456789ABCDEF0123456789ABCDEF]",
     ],
+    generated_artifacts: [],
     execution_trace: {
       trace_id: "trace-001",
       request_id: "req-001",

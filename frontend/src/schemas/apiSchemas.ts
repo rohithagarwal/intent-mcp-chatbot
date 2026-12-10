@@ -14,6 +14,7 @@ export const INTENT_NAMES = [
   "search_documents",
   "compare_projects_with_policy",
   "get_department_info",
+  "generate_report",
   "general_conversation",
   "ambiguous",
   "unsupported",
@@ -26,6 +27,7 @@ export const ENTITY_FIELD_NAMES = [
   "employee_name",
   "employee_id",
   "project_name",
+  "project_id",
   "project_status",
   "department_name",
   "customer_name",
@@ -35,6 +37,12 @@ export const ENTITY_FIELD_NAMES = [
   "document_name",
   "search_query",
   "time_period",
+  "report_type",
+  "report_format",
+  "start_date",
+  "end_date",
+  "group_by",
+  "sort_by",
 ] as const;
 
 export const EntityFieldNameSchema = z.enum(ENTITY_FIELD_NAMES);
@@ -45,6 +53,8 @@ export const PROJECT_STATUSES = [
   "active",
   "completed",
   "on_hold",
+  "delayed",
+  "cancelled",
   "all",
 ] as const;
 
@@ -53,6 +63,7 @@ export const TASK_STATUSES = [
   "in_progress",
   "completed",
   "blocked",
+  "overdue",
   "all",
 ] as const;
 
@@ -60,6 +71,7 @@ export const IntentEntitiesSchema = z.strictObject({
   employee_name: z.string().max(200).nullable().default(null),
   employee_id: z.string().max(100).nullable().default(null),
   project_name: z.string().max(200).nullable().default(null),
+  project_id: z.string().max(100).nullable().default(null),
   project_status: z.enum(PROJECT_STATUSES).nullable().default(null),
   department_name: z.string().max(200).nullable().default(null),
   customer_name: z.string().max(200).nullable().default(null),
@@ -69,6 +81,12 @@ export const IntentEntitiesSchema = z.strictObject({
   document_name: z.string().max(200).nullable().default(null),
   search_query: z.string().max(500).nullable().default(null),
   time_period: z.string().max(100).nullable().default(null),
+  report_type: z.string().max(64).nullable().default(null),
+  report_format: z.string().max(32).nullable().default(null),
+  start_date: z.string().max(32).nullable().default(null),
+  end_date: z.string().max(32).nullable().default(null),
+  group_by: z.string().max(64).nullable().default(null),
+  sort_by: z.string().max(64).nullable().default(null),
 });
 export type IntentEntities = z.infer<typeof IntentEntitiesSchema>;
 
@@ -225,6 +243,34 @@ export const AgentChatRequestSchema = z.strictObject({
 });
 export type AgentChatRequest = z.infer<typeof AgentChatRequestSchema>;
 
+export const REPORT_FORMATS = [
+  "pdf",
+  "xlsx",
+  "docx",
+  "pptx",
+  "csv",
+  "json",
+  "md",
+] as const;
+export const ReportFormatSchema = z.enum(REPORT_FORMATS);
+export type ReportFormat = z.infer<typeof ReportFormatSchema>;
+
+export const ReportArtifactMetadataSchema = z.strictObject({
+  artifact_id: z.string().regex(/^rep_[A-Za-z0-9_-]{20,48}$/),
+  title: z.string().min(1).max(200),
+  filename: z.string().min(1).max(160),
+  report_type: z.string().min(1).max(64),
+  report_format: ReportFormatSchema,
+  content_type: z.string().min(1).max(120),
+  size_bytes: z.number().int().positive(),
+  sha256: z.string().length(64),
+  record_count: z.number().int().nonnegative(),
+  download_url: z.string().min(1).max(200),
+  created_at: z.string().min(1).max(64),
+  is_synthetic: z.literal(true).default(true),
+});
+export type ReportArtifactMetadata = z.infer<typeof ReportArtifactMetadataSchema>;
+
 export const AgentChatResponseSchema = z.strictObject({
   answer: z.string(),
   status: AgentResponseStatusSchema,
@@ -232,6 +278,7 @@ export const AgentChatResponseSchema = z.strictObject({
   selected_skills: z.array(z.string()).default([]),
   clarification_question: z.string().nullable().default(null),
   sources: z.array(z.string()).default([]),
+  generated_artifacts: z.array(ReportArtifactMetadataSchema).default([]),
   execution_trace: ExecutionTraceSchema,
   used_synthesis_fallback: z.boolean().default(false),
   usage: LLMUsageSchema.nullable().default(null),

@@ -38,6 +38,7 @@ class IntentName(str, Enum):
     SEARCH_DOCUMENTS = "search_documents"
     COMPARE_PROJECTS_WITH_POLICY = "compare_projects_with_policy"
     GET_DEPARTMENT_INFO = "get_department_info"
+    GENERATE_REPORT = "generate_report"
     GENERAL_CONVERSATION = "general_conversation"
     AMBIGUOUS = "ambiguous"
     UNSUPPORTED = "unsupported"
@@ -47,6 +48,7 @@ EntityFieldName = Literal[
     "employee_name",
     "employee_id",
     "project_name",
+    "project_id",
     "project_status",
     "department_name",
     "customer_name",
@@ -56,6 +58,12 @@ EntityFieldName = Literal[
     "document_name",
     "search_query",
     "time_period",
+    "report_type",
+    "report_format",
+    "start_date",
+    "end_date",
+    "group_by",
+    "sort_by",
 ]
 
 
@@ -67,20 +75,32 @@ class IntentEntities(BaseModel):
     employee_name: str | None = Field(default=None, max_length=200)
     employee_id: str | None = Field(default=None, max_length=100)
     project_name: str | None = Field(default=None, max_length=200)
-    project_status: Literal["pending", "active", "completed", "on_hold", "all"] | None = None
+    project_id: str | None = Field(default=None, max_length=100)
+    project_status: (
+        Literal["pending", "active", "completed", "on_hold", "delayed", "cancelled", "all"] | None
+    ) = None
     department_name: str | None = Field(default=None, max_length=200)
     customer_name: str | None = Field(default=None, max_length=200)
     customer_id: str | None = Field(default=None, max_length=100)
-    task_status: Literal["pending", "in_progress", "completed", "blocked", "all"] | None = None
+    task_status: (
+        Literal["pending", "in_progress", "completed", "blocked", "overdue", "all"] | None
+    ) = None
     policy_topic: str | None = Field(default=None, max_length=200)
     document_name: str | None = Field(default=None, max_length=200)
     search_query: str | None = Field(default=None, max_length=500)
     time_period: str | None = Field(default=None, max_length=100)
+    report_type: str | None = Field(default=None, max_length=64)
+    report_format: str | None = Field(default=None, max_length=32)
+    start_date: str | None = Field(default=None, max_length=32)
+    end_date: str | None = Field(default=None, max_length=32)
+    group_by: str | None = Field(default=None, max_length=64)
+    sort_by: str | None = Field(default=None, max_length=64)
 
     @field_validator(
         "employee_name",
         "employee_id",
         "project_name",
+        "project_id",
         "department_name",
         "customer_name",
         "customer_id",
@@ -88,6 +108,10 @@ class IntentEntities(BaseModel):
         "document_name",
         "search_query",
         "time_period",
+        "start_date",
+        "end_date",
+        "group_by",
+        "sort_by",
         mode="before",
     )
     @classmethod
@@ -99,6 +123,41 @@ class IntentEntities(BaseModel):
             raise TypeError("Entity values must be strings or null.")
         normalized = sanitize_text(value, max_length=500)
         return normalized or None
+
+    @field_validator("report_type", mode="before")
+    @classmethod
+    def normalize_report_type(cls, value: object) -> str | None:
+        """Normalize report type labels into lower snake_case identifiers."""
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise TypeError("report_type must be a string or null.")
+        cleaned = value.strip().lower().replace("-", "_").replace(" ", "_")
+        return cleaned[:64] or None
+
+    @field_validator("report_format", mode="before")
+    @classmethod
+    def normalize_report_format(cls, value: object) -> str | None:
+        """Normalize common document format names without hiding unknown extensions."""
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise TypeError("report_format must be a string or null.")
+        cleaned = value.strip().lower().lstrip(".")
+        if not cleaned:
+            return None
+        alias_map = {
+            "excel": "xlsx",
+            "spreadsheet": "xlsx",
+            "word": "docx",
+            "doc": "docx",
+            "powerpoint": "pptx",
+            "ppt": "pptx",
+            "slides": "pptx",
+            "presentation": "pptx",
+            "markdown": "md",
+        }
+        return alias_map.get(cleaned, cleaned[:32])
 
     @field_validator("project_status", "task_status", mode="before")
     @classmethod

@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from app.intent.schemas import EntityFieldName, IntentName
+from app.reports.schemas import ReportArtifactMetadata
 
 
 class ExecutionContext(BaseModel):
@@ -143,7 +144,7 @@ class ProjectRecord(BaseModel):
     project_name: str
     owner_employee: str
     owner_employee_id: str
-    status: Literal["pending", "active", "completed", "on_hold"]
+    status: Literal["pending", "active", "completed", "on_hold", "delayed", "cancelled"]
     department: str
     deadline: str
     is_synthetic: Literal[True] = True
@@ -158,7 +159,7 @@ class TaskRecord(BaseModel):
     title: str
     project_name: str
     assignee: str
-    status: Literal["pending", "in_progress", "completed", "blocked"]
+    status: Literal["pending", "in_progress", "completed", "blocked", "overdue"]
     is_synthetic: Literal[True] = True
 
 
@@ -238,9 +239,13 @@ class DatabaseSkillInput(BaseModel):
     employee_name: str | None = None
     employee_id: str | None = None
     project_name: str | None = None
-    project_status: Literal["pending", "active", "completed", "on_hold", "all"] | None = None
+    project_status: (
+        Literal["pending", "active", "completed", "on_hold", "delayed", "cancelled", "all"] | None
+    ) = None
     department_name: str | None = None
-    task_status: Literal["pending", "in_progress", "completed", "blocked", "all"] | None = None
+    task_status: (
+        Literal["pending", "in_progress", "completed", "blocked", "overdue", "all"] | None
+    ) = None
 
 
 class DatabaseSkillOutput(BaseModel):
@@ -338,5 +343,42 @@ class BusinessSkillOutput(BaseModel):
     policy_reference: str
     project_count: int = Field(ge=0)
     findings: list[AllocationFinding] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    is_synthetic: Literal[True] = True
+
+
+class ReportSkillInput(BaseModel):
+    """Validated input contract for ReportGenerationSkill."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["generate_report"]
+    report_type: str | None = None
+    report_format: str | None = None
+    department_name: str | None = None
+    employee_name: str | None = None
+    employee_id: str | None = None
+    project_name: str | None = None
+    project_id: str | None = None
+    project_status: str | None = None
+    task_status: str | None = None
+    policy_topic: str | None = None
+    time_period: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    group_by: str | None = None
+    sort_by: str | None = None
+    projects: list[ProjectRecord] = Field(default_factory=list)
+    policy_excerpts: list[DocumentExcerptRecord] = Field(default_factory=list)
+
+
+class ReportSkillOutput(BaseModel):
+    """Validated output contract for ReportGenerationSkill."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: str
+    artifact: ReportArtifactMetadata
+    summary_metrics: dict[str, Any] = Field(default_factory=dict)
     sources: list[str] = Field(default_factory=list)
     is_synthetic: Literal[True] = True

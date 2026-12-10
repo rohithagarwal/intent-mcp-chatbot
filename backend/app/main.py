@@ -23,7 +23,9 @@ from app.api.agent import router as agent_router
 from app.api.health import router as health_router
 from app.api.intent import router as intent_router
 from app.api.llm import router as llm_router
+from app.api.reports import router as reports_router
 from app.config import Settings, get_settings
+from app.guardrails.pii import PIIRedactor
 from app.guardrails.service import create_guardrails_service
 from app.llm.exceptions import LLMConfigurationError
 from app.llm.factory import create_llm_provider
@@ -37,12 +39,14 @@ from app.middleware import (
     _is_trusted_https_request,
     apply_security_headers,
 )
+from app.reports.storage import SecureArtifactStore
 from app.services.intent_service import IntentService
 from app.services.llm_service import LLMService
 from app.skills.api_skill import APISkill
 from app.skills.business_skill import BusinessSkill
 from app.skills.database_skill import DatabaseSkill
 from app.skills.document_skill import DocumentSkill
+from app.skills.report_skill import ReportGenerationSkill
 from app.skills.providers.mcp import (
     MCPAPIDataProvider,
     MCPDatabaseDataProvider,
@@ -67,6 +71,8 @@ def build_default_skill_registry(
     settings: Settings | None = None,
     *,
     mcp_client_manager: MCPClientManager | None = None,
+    artifact_store: SecureArtifactStore | None = None,
+    pii_redactor: PIIRedactor | None = None,
 ) -> SkillRegistry:
     """Register Phase 4 skills, apply trusted enable/disable config, and validate all."""
     if mcp_client_manager is not None:
@@ -82,6 +88,11 @@ def build_default_skill_registry(
         settings.resolve_retrieval_include_synthetic() if settings is not None else None
     )
     doc_top_k = settings.mcp_docs_max_excerpts if settings is not None else None
+    resolved_store = artifact_store or SecureArtifactStore(
+        root_dir=settings.reports_artifact_dir if settings is not None else None,
+        max_artifacts=settings.reports_max_artifacts if settings is not None else 200,
+        ttl_seconds=settings.reports_ttl_seconds if settings is not None else 3600.0,
+    )
     registry = SkillRegistry()
     registry.register(DatabaseSkill(provider=db_provider))
     registry.register(APISkill(provider=api_provider))
@@ -93,6 +104,12 @@ def build_default_skill_registry(
         )
     )
     registry.register(BusinessSkill())
+    registry.register(
+        ReportGenerationSkill(
+            artifact_store=resolved_store,
+            pii_redactor=pii_redactor,
+        )
+    )
     disabled_skills = list(settings.skills_disabled) if settings is not None else []
     if mcp_client_manager is not None:
         api_disabled_by_config = (
@@ -169,6 +186,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.mcp_client_manager = None
     app.state.skill_registry = None
+    app.state.artifact_store = SecureArtifactStore(
+        root_dir=settings.reports_artifact_dir,
+        max_artifacts=settings.reports_max_artifacts,
+        ttl_seconds=settings.reports_ttl_seconds,
+    )
     app.state.guardrails = None
     app.state.llm_service = None
     app.state.intent_service = None
@@ -230,7 +252,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 },
             )
 
-        skill_registry = build_default_skill_registry(settings, mcp_client_manager=mcp_manager)
+        skill_registry = build_default_skill_registry(
+            settings,
+            mcp_client_manager=mcp_manager,
+            artifact_store=app.state.artifact_store,
+            pii_redactor=bootstrap_guardrails.pii_redactor,
+        )
         app.state.skill_registry = skill_registry
         try:
             provider = create_llm_provider(settings)
@@ -419,7 +446,7 @@ def create_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Turnstile-Token"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "Content-Disposition", "X-Artifact-SHA256"],
         max_age=600,
     )
     application.add_middleware(
@@ -434,6 +461,7 @@ def create_app(
     ):
         application.include_router(intent_router)
     application.include_router(agent_router)
+    application.include_router(reports_router)
     if resolved_settings.app_env == "development":
         application.include_router(llm_router)
     return application

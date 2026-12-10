@@ -64,6 +64,16 @@ class DatabaseSkill(BaseSkill):
                 "project_status": "project_status",
             },
         ),
+        IntentName.GENERATE_REPORT: SkillOperationSpec(
+            operation="get_projects",
+            entity_arg_map={
+                "employee_name": "employee_name",
+                "employee_id": "employee_id",
+                "project_name": "project_name",
+                "project_status": "project_status",
+                "department_name": "department_name",
+            },
+        ),
     }
 
     def __init__(self, provider: DatabaseDataProvider) -> None:

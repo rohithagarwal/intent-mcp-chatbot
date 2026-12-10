@@ -351,9 +351,11 @@ class TestPackagingAndDemoEnvHygiene:
             assert not line.lower().startswith("pluggy")
 
         # Windows-only packages must carry sys_platform marker so Linux containers install cleanly
-        for win_pkg in ("pywin32==", "colorama==", "tzdata=="):
+        # (tzdata is now required cross-platform by pandas==3.1.2)
+        for win_pkg in ("pywin32==", "colorama=="):
             matching = [line for line in prod_lines if line.startswith(win_pkg)]
             assert matching and all('sys_platform == "win32"' in line for line in matching)
+        assert any(line == "tzdata==2026.6" for line in prod_lines)
 
         assert "-r requirements-prod.txt" in dev_text
         assert "pytest==" in dev_text

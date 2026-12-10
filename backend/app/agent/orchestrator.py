@@ -29,6 +29,7 @@ from app.intent.detector import IntentDetectionExecution
 from app.intent.schemas import IntentDetectionResult, IntentEntities, IntentName
 from app.llm.exceptions import LLMError
 from app.llm.schemas import LLMMessage, LLMUsage
+from app.reports.schemas import ReportArtifactMetadata
 from app.services.intent_service import IntentService
 from app.services.llm_service import LLMService
 from app.skills.registry import SkillRegistry
@@ -555,12 +556,23 @@ class SkillBasedAgent:
             else:
                 final_trace = final_trace.model_copy(update={"guardrails": merged_summary})
 
+        generated_artifacts: list[ReportArtifactMetadata] = []
+        if final_status != "blocked":
+            for step_res in active_bundle.results_by_step.values():
+                if step_res.skill_name == "report_generation":
+                    raw_artifact = step_res.data.get("artifact")
+                    if raw_artifact is not None:
+                        generated_artifacts.append(
+                            ReportArtifactMetadata.model_validate(raw_artifact)
+                        )
+
         return AgentResult(
             answer=answer,
             status=final_status,
             intent_result=intent_result,
             selected_skills=selected_skills,
             sources=final_trace.sources,
+            generated_artifacts=generated_artifacts,
             execution_trace=final_trace,
             used_synthesis_fallback=used_fallback,
             usage=synth_usage or intent_exec.usage,

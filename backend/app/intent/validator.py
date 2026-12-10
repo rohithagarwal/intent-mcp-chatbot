@@ -125,6 +125,16 @@ def validate_intent_output(
             dept_group = PARAMETER_GROUPS["department_identifier"]
             missing_by_name[dept_group.parameter_group] = dept_group
 
+    # Enforce clarification when generate_report lacks both report_type and any meaningful scope filter.
+    if llm_output.intent == IntentName.GENERATE_REPORT:
+        spec_group = PARAMETER_GROUPS["report_specification"]
+        has_scope_hint = _group_satisfied(spec_group, entities) or any(
+            getattr(entities, extra_f) is not None
+            for extra_f in ("policy_topic", "time_period", "start_date", "end_date")
+        )
+        if not has_scope_hint:
+            missing_by_name[spec_group.parameter_group] = spec_group
+
     missing_groups = list(missing_by_name.values())
 
     if llm_output.intent == IntentName.AMBIGUOUS:

@@ -25,7 +25,7 @@ PARAMETER_GROUPS: dict[str, MissingParameterGroup] = {
     ),
     "project_identifier": MissingParameterGroup(
         parameter_group="project_identifier",
-        accepted_fields=["project_name"],
+        accepted_fields=["project_name", "project_id"],
     ),
     "project_status_filter": MissingParameterGroup(
         parameter_group="project_status_filter",
@@ -41,7 +41,24 @@ PARAMETER_GROUPS: dict[str, MissingParameterGroup] = {
     ),
     "time_period_filter": MissingParameterGroup(
         parameter_group="time_period_filter",
-        accepted_fields=["time_period"],
+        accepted_fields=["time_period", "start_date", "end_date"],
+    ),
+    "report_specification": MissingParameterGroup(
+        parameter_group="report_specification",
+        accepted_fields=[
+            "report_type",
+            "department_name",
+            "employee_name",
+            "employee_id",
+            "project_name",
+            "project_id",
+            "project_status",
+            "task_status",
+        ],
+    ),
+    "report_format_choice": MissingParameterGroup(
+        parameter_group="report_format_choice",
+        accepted_fields=["report_format"],
     ),
 }
 
@@ -54,10 +71,17 @@ FIELD_TO_PARAMETER_GROUP: dict[EntityFieldName, MissingParameterGroup] = {
     "document_name": PARAMETER_GROUPS["policy_reference"],
     "department_name": PARAMETER_GROUPS["department_identifier"],
     "project_name": PARAMETER_GROUPS["project_identifier"],
+    "project_id": PARAMETER_GROUPS["project_identifier"],
     "project_status": PARAMETER_GROUPS["project_status_filter"],
     "task_status": PARAMETER_GROUPS["task_status_filter"],
     "search_query": PARAMETER_GROUPS["document_query"],
     "time_period": PARAMETER_GROUPS["time_period_filter"],
+    "start_date": PARAMETER_GROUPS["time_period_filter"],
+    "end_date": PARAMETER_GROUPS["time_period_filter"],
+    "report_type": PARAMETER_GROUPS["report_specification"],
+    "report_format": PARAMETER_GROUPS["report_format_choice"],
+    "group_by": PARAMETER_GROUPS["report_specification"],
+    "sort_by": PARAMETER_GROUPS["report_specification"],
 }
 
 
@@ -175,6 +199,38 @@ INTENT_CATALOG: dict[IntentName, IntentDefinition] = {
         required_groups=(),
         optional_fields=("department_name",),
         clarification_prompt_hint="Which department would you like information about?",
+        broad_listing_allowed=True,
+    ),
+    IntentName.GENERATE_REPORT: IntentDefinition(
+        name=IntentName.GENERATE_REPORT,
+        description=(
+            "Generate a downloadable enterprise report (project_status, delayed_projects, "
+            "employee_workload, department_projects, project_completion, budget_utilization, "
+            "compliance, weekly_activity, monthly_activity, task_status, or employee_assignments) "
+            "in pdf, xlsx, docx, pptx, csv, json, or md format. Default format is pdf when omitted."
+        ),
+        required_groups=(),
+        optional_fields=(
+            "report_type",
+            "report_format",
+            "department_name",
+            "employee_name",
+            "employee_id",
+            "project_name",
+            "project_id",
+            "project_status",
+            "task_status",
+            "policy_topic",
+            "time_period",
+            "start_date",
+            "end_date",
+            "group_by",
+            "sort_by",
+        ),
+        clarification_prompt_hint=(
+            "What report topic or scope would you like to generate (for example: project status, "
+            "delayed projects, employee workload, budget utilization, or weekly activity), and in which format?"
+        ),
         broad_listing_allowed=True,
     ),
     IntentName.GENERAL_CONVERSATION: IntentDefinition(

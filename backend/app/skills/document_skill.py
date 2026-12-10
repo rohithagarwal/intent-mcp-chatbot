@@ -41,6 +41,15 @@ class DocumentSkill(BaseSkill):
                 "document_name": "document_name",
             },
         ),
+        IntentName.GENERATE_REPORT: SkillOperationSpec(
+            operation="search_documents",
+            entity_arg_map={
+                "policy_topic": "policy_topic",
+                "document_name": "document_name",
+                "search_query": "search_query",
+            },
+            query_fallback_arg="search_query",
+        ),
     }
 
     def __init__(

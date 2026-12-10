@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS projects (
     project_name TEXT NOT NULL UNIQUE,
     owner_employee TEXT NOT NULL,
     owner_employee_id TEXT NOT NULL REFERENCES employees(employee_id),
-    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'completed', 'on_hold')),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'completed', 'on_hold', 'delayed', 'cancelled')),
     department TEXT NOT NULL REFERENCES departments(department_name),
     deadline TEXT NOT NULL,
     is_synthetic BOOLEAN NOT NULL DEFAULT TRUE CHECK (is_synthetic = TRUE)

@@ -32,11 +32,12 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=appuser:appuser backend/app /app/app
 COPY --chown=appuser:appuser backend/data/documents /app/data/documents
+COPY --chown=appuser:appuser backend/data/synthetic /app/data/synthetic
 
 # Keep application code and bundled read-only synthetic corpus immutable at runtime.
 # Local Compose mounts ../backend/data/documents over /app/data/documents:ro cleanly.
 RUN chown -R appuser:appuser /app/app /app/data \
-    && chmod -R a-w /app/app /app/data/documents
+    && chmod -R a-w /app/app /app/data/documents /app/data/synthetic
 
 USER appuser
 

@@ -71,8 +71,8 @@ sequenceDiagram
 13. **Synthesis framing & Gemini generation:** If retrieved data is present and unblocked, `SkillBasedAgent` wraps sanitized payloads inside `<untrusted_retrieved_data>` delimiters and calls `LLMService.generate_text()` (`temperature=0.2`).
 14. **OutputGrounder validates grounding:** Verifies all referenced IDs (`EMP-*`, `PRJ-*`, `TSK-*`, `CUST-*`, `ACT-*`) and document citations (`CHK-*`, document filenames, section/page exact combinations) trace back to retrieved records and checks honesty on partial failures.
 15. **Output guardrails inspect final output:** `validate_output()` / `sanitize_final_output()` blocks/scrubs any leaked secrets, prompt markers, or disallowed PII, recording counts in `ExecutionTrace.guardrails`.
-16. **API returns structured response:** FastAPI serializes `AgentChatResponse`, attaches security headers (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Request-ID`), and releases semaphore permits in `finally`.
-17. **React renders results:** `chatReducer` appends the response turn; `StatusBanner`, `ClarificationCard`, `CitationsPanel`, `GuardrailsPanel`, and `ExecutionTracePanel` render sanitized text nodes cleanly.
+16. **API returns structured response:** FastAPI serializes `AgentChatResponse` (including any `generated_artifacts` metadata pointing to `/api/v1/reports/{artifact_id}/download` when `ReportGenerationSkill` produced an artifact), attaches security headers (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Request-ID`), and releases semaphore permits in `finally`.
+17. **React renders results & artifact downloads:** `chatReducer` appends the response turn; `StatusBanner`, `ClarificationCard`, `ReportArtifactCard` (authenticated Blob download via `downloadReportArtifact`), `CitationsPanel`, `GuardrailsPanel`, and `ExecutionTracePanel` render sanitized text nodes cleanly.
 
 ---
 

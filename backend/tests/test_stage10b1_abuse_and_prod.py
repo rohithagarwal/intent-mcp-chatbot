@@ -335,7 +335,7 @@ def test_render_env_template_is_hardened_and_secret_free() -> None:
     assert "EXPOSE_DOCS_IN_PRODUCTION=false" in tpl
     assert "MCP_DB_POOL_MAX_SIZE=2" in tpl
     assert "AGENT_REQUEST_TIMEOUT_SECONDS=75.0" in tpl
-    assert 'AGENT_GRANTED_PERMISSIONS=["db:read","documents:read","business:execute"]' in tpl
+    assert 'AGENT_GRANTED_PERMISSIONS=["db:read","documents:read","business:execute","reports:generate"]' in tpl
     assert "ALLOW_SYNTHETIC_PROVIDERS_IN_PRODUCTION=true" in tpl
     assert "MCP_API_ENABLED=false" in tpl
     assert "Never configure NEON_ADMIN_DATABASE_URL" in tpl

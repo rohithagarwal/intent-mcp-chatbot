@@ -24,7 +24,8 @@ flowchart LR
     GS <-->|"Grounded Synthesis + Fallback"| Gemini["Google Gemini API"]
 ```
 
-- **Custom Skill-Based Agent (No LangGraph):** Gemini handles only structured intent classification (`IntentDetector`), query embeddings (`DocumentQueryEmbedder`), and grounded prose synthesis (`SkillBasedAgent`). Deterministic Python owns validation, skill selection, DAG topological ordering, `StepInputBinding`, and deny-by-default permissions.
+- **Custom Skill-Based Agent (No LangGraph):** Gemini handles only structured intent classification (`IntentDetector`), query embeddings (`DocumentQueryEmbedder`), and grounded prose synthesis (`SkillBasedAgent`). Deterministic Python owns validation, skill selection, DAG topological ordering, `StepInputBinding`, and deny-by-default permissions across `database`, `document`, `api`, `business`, and `report_generation`.
+- **Multi-Format Report Generation (`ReportGenerationSkill`):** Produces deterministic downloadable files in **7 formats** (`pdf` via ReportLab, `xlsx` via openpyxl, `docx` via python-docx, `pptx` via python-pptx, `csv` via pandas, `json`, and `md`) backed by verified synthetic workplace records (`120` employees, `10` departments, `85` projects, `380` tasks, `720` timesheets, `18` policy documents under `backend/data/synthetic/`) and served through permission-checked, SHA-256-verified `/api/v1/reports/{artifact_id}/download` with opaque `rep_*` IDs.
 - **Isolated Read-Only MCP Subprocesses:** `database_server` and `document_server` run as isolated stdio child processes under `MCPClientManager` + `MCPToolAllowlist` (`allow_writes=False`). `api_server` (CRM REST) is disabled by default (`MCP_API_ENABLED=false`).
 - **Defense-in-Depth Security:** Pre-LLM injection & secret screening (ephemeral HMAC fingerprints), PII masking, `intent_readonly` Neon queries (`-pooler` TLS), symlink/TOCTOU-hardened document reads, `<untrusted_retrieved_data>` delimiters, `OutputGrounder` citation checks, and deterministic fallback synthesis (`used_synthesis_fallback=true`).
 
@@ -45,7 +46,7 @@ If you want to understand every file, design decision, and request flow from scr
 ## 3. Additional Reference & Operational Docs (`docs/`)
 
 - [System Architecture Reference](docs/architecture.md) | [Request Lifecycle](docs/workflow.md) | [Security & Guardrails](docs/security.md)
-- [HTTP API Reference](docs/api_reference.md) | [MCP Reference](docs/mcp_reference.md) | [Deployment Guide](docs/deployment.md)
+- [Report Generation Guide](docs/report-generation.md) | [HTTP API Reference](docs/api_reference.md) | [MCP Reference](docs/mcp_reference.md) | [Deployment Guide](docs/deployment.md)
 - [Live Mentor Demo Guide](docs/mentor-demo-guide.md) | [Local Docker Demo Runbook](docs/mentor_demo.md) | [Mentor Technical Q&A](docs/mentor_technical_qa.md)
 - [Testing Documentation](docs/testing.md) | [Final Acceptance Report](docs/final-acceptance-report.md) | [Production Limitations](docs/production-limitations.md)
 

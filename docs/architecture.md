@@ -59,13 +59,13 @@ flowchart TB
 ## 3. Core Backend Components
 
 ### 3.1 Frontend / Backend Interaction
-- Browser code ([client.ts](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/frontend/src/api/client.ts), [agentApi.ts](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/frontend/src/api/agentApi.ts)) sends relative same-origin requests (`/health`, `/api/v1/agent/skills`, `/api/v1/agent/chat`) when served behind Vite dev proxy or Caddy.
-- `AgentChatRequest` enforces `extra="forbid"`, accepting strictly `{ "query": string }` (1–4000 chars); `AgentChatResponse` validates deterministically against frontend Zod `4.6.7` schemas (`apiSchemas.ts`).
+- Browser code ([client.ts](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/frontend/src/api/client.ts), [agentApi.ts](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/frontend/src/api/agentApi.ts)) sends relative same-origin requests (`/health`, `/api/v1/agent/skills`, `/api/v1/agent/chat`, `/api/v1/reports/{artifact_id}/download`) when served behind Vite dev proxy or Caddy (or configured Cloudflare Pages API base URL).
+- `AgentChatRequest` enforces `extra="forbid"`, accepting strictly `{ "query": string }` (1–4000 chars); `AgentChatResponse` validates deterministically against frontend Zod schemas (`apiSchemas.ts`), including `generated_artifacts` (`ReportArtifactMetadataSchema`) rendered by `ReportArtifactCard`.
 - Browser cancellation via `AbortController` (`"Stop waiting"`) aborts client fetch waiting without falsely claiming backend cancellation.
 
 ### 3.2 Intent Detection & Deterministic Validation
-- **Single-source catalog:** `INTENT_CATALOG` ([catalog.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/intent/catalog.py)) defines all 10 `IntentName` values (`get_employee_details`, `get_projects`, `get_tasks`, `get_customer_activity`, `search_documents`, `compare_projects_with_policy`, `get_department_info`, `general_conversation`, `ambiguous`, `unsupported`), required `MissingParameterGroup`s, and optional filters.
-- **Classification:** `IntentDetector` normalizes queries, prompts Gemini via `LLMService.generate_structured(..., response_schema=LLMIntentOutput, temperature=0.0)`, and delegates to `validate_intent_output()` ([validator.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/intent/validator.py)) to reject unresolved pronoun references (e.g., `"his tasks"`), detect missing required groups, track `is_low_confidence`, and guarantee `unsupported` intents never execute skills.
+- **Single-source catalog:** `INTENT_CATALOG` ([catalog.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/intent/catalog.py)) defines all 11 `IntentName` values (`get_employee_details`, `get_projects`, `get_tasks`, `get_customer_activity`, `search_documents`, `compare_projects_with_policy`, `get_department_info`, `generate_report`, `general_conversation`, `ambiguous`, `unsupported`), required `MissingParameterGroup`s, and optional filters (including `report_type`, `report_format`, `project_id`, `start_date`, `end_date`, `group_by`, `sort_by`).
+- **Classification:** `IntentDetector` normalizes queries, prompts Gemini via `LLMService.generate_structured(..., response_schema=LLMIntentOutput, temperature=0.0)`, and delegates to `validate_intent_output()` ([validator.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/intent/validator.py)) to reject unresolved pronoun references (e.g., `"his tasks"`), detect missing required groups (including vague `generate_report` queries lacking both report type and filter targets), track `is_low_confidence`, and guarantee `unsupported` intents never execute skills.
 
 ### 3.3 Skill Registry, DAG Selection & Input Binding
 
@@ -76,12 +76,18 @@ flowchart TD
     Selector -->|"compare_projects_with_policy"| DocStep["Step 2: document (search_documents)"]
     DBStep -->|"InputBinding: projects -> projects"| BizStep["Step 3: business (compare_projects_with_policy)"]
     DocStep -->|"InputBinding: excerpts -> policy_excerpts"| BizStep
+    Selector -->|"generate_report"| RepDB["Step 1: database (get_projects)"]
+    Selector -->|"generate_report"| RepDoc["Step 2: document (search_documents)"]
+    RepDB -->|"InputBinding: projects -> projects"| RepStep["Step 3: report_generation (generate_report)"]
+    RepDoc -->|"InputBinding: excerpts -> policy_excerpts"| RepStep
     BizStep --> Final["ExecutionBundle + ExecutionTrace"]
+    RepStep --> ArtifactStore["SecureArtifactStore -> generated_artifacts"]
 ```
 
-- **Skill Registry ([registry.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/skills/registry.py)):** Validates registered `BaseSkill` contracts, input/output schema field compatibility (`_validate_binding_compatibility`), and dependency acyclicity at startup via `validate_all()`. Captures an immutable `SkillRegistrySnapshot` wrapped in `ReadOnlySkillView` per request.
-- **Skill Selection ([selector.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/agent/selector.py)):** Discovers enabled skills sorted by `(priority, name)`. Notice `BusinessSkill` (`priority=50`) declares `depends_on_skills=("database", "document")` and declarative `InputBinding` mappings rather than hardcoding agent logic.
+- **Skill Registry ([registry.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/skills/registry.py)):** Registers 5 built-in skills (`database`, `document`, `api`, `business`, `report_generation`), validates `BaseSkill` contracts, input/output schema field compatibility (`_validate_binding_compatibility`), and dependency acyclicity at startup via `validate_all()`. Captures an immutable `SkillRegistrySnapshot` wrapped in `ReadOnlySkillView` per request.
+- **Skill Selection ([selector.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/agent/selector.py)):** Discovers enabled skills sorted by `(priority, name)`. Both `BusinessSkill` (`priority=50`) and `ReportGenerationSkill` (`priority=40`, `required_permissions=("reports:generate",)`) declare `depends_on_skills=("database", "document")` and declarative `InputBinding` mappings rather than hardcoding agent logic.
 - **Skill Execution ([executor.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/agent/executor.py)):** Validates plan topology (`validate_and_order_execution_plan`), checks `skill.required_permissions <= context.granted_permissions`, binds task-local `ExecutionContext` via `ContextVar` around `skill.execute()`, skips steps whose upstream dependencies failed/denied/blocked, and records latency and status (`success`, `failed`, `denied`, `skipped`, `blocked`).
+- **Deterministic Multi-Format Report Engine ([backend/app/reports/](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/)):** `ReportGenerationSkill` reads normalized, PII-screened synthetic workplace records via `build_report_bundle()` ([builder.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/builder.py)), renders any of 7 formats (`pdf`, `xlsx`, `docx`, `pptx`, `csv`, `json`, `md`) via [formatters.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/formatters.py), validates file bytes, and persists artifacts under opaque `rep_*` IDs + SHA-256 digests in `SecureArtifactStore` ([storage.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/storage.py)). See [`docs/report-generation.md`](report-generation.md).
 
 ### 3.4 MCP Client & Server Architecture
 

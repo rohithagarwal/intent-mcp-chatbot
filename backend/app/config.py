@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     skills_enabled: list[str] | None = Field(default=None)
     skills_disabled: list[str] = Field(default_factory=list)
 
+    # Report Generation & Artifact Storage Configuration
+    reports_artifact_dir: str | None = Field(default=None)
+    reports_max_artifacts: int = Field(default=200, ge=10, le=5000)
+    reports_ttl_seconds: float = Field(default=3600.0, ge=60.0, le=86400.0)
+
     # Phase 5: Neon PostgreSQL & MCP Server Settings
     mcp_enabled: bool = Field(default=False)
     allow_synthetic_providers_in_production: bool = Field(default=False)
