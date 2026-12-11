@@ -67,9 +67,11 @@ export function buildCloudflareHeadersFile(
     connectSources.push(turnstileOrigin);
   }
 
+  const workerSrc = auth0Origin ? "'self' blob:" : "'self'";
   const csp = [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
+    `worker-src ${workerSrc}`,
     "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",

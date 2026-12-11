@@ -72,7 +72,11 @@ describe("API access token provider", () => {
       "0x4AAAAA",
       "tenant.example.auth0.com",
     );
+    expect(headers).toContain("worker-src 'self' blob:;");
     expect(headers).toContain("frame-src https://challenges.cloudflare.com https://tenant.example.auth0.com;");
     expect(headers).toContain("connect-src 'self' https://api.example.test https://tenant.example.auth0.com https://challenges.cloudflare.com;");
+
+    const withoutAuth0 = buildCloudflareHeadersFile("https://api.example.test", "0x4AAAAA");
+    expect(withoutAuth0).toContain("worker-src 'self';");
   });
 });
