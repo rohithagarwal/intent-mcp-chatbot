@@ -1,5 +1,6 @@
 """Resolve email recipients only from the shared verified synthetic workplace dataset."""
 from dataclasses import dataclass
+import re
 from typing import Literal
 
 from app.skills.providers.workplace_store import WorkplaceDataset, load_workplace_dataset
@@ -23,6 +24,9 @@ class RecipientEmailMissingError(RecipientResolutionError):
     pass
 
 
+_EXTERNAL_EMAIL_RE = re.compile(r"^[^@\s<>\"'\\;]+@[^@\s<>\"'\\;]+\.[^@\s<>\"'\\;]+$")
+
+
 @dataclass(frozen=True)
 class ResolvedRecipient:
     employee_id: str
@@ -30,7 +34,7 @@ class ResolvedRecipient:
     work_email: str
     department: str
     job_title: str
-    resolution_method: Literal["employee_id", "employee_name", "department_head"]
+    resolution_method: Literal["employee_id", "employee_name", "department_head", "external_mock"]
     authorized: bool
 
 
@@ -63,9 +67,38 @@ class RecipientResolutionService:
             matches = [e for e in employees if e.get("name", "").casefold() == query]
             if not matches:
                 matches = [e for e in employees if query in e.get("name", "").casefold()]
+            if not matches and recipient_email:
+                cleaned_email = recipient_email.strip()
+                if len(cleaned_email) <= 254 and _EXTERNAL_EMAIL_RE.match(cleaned_email):
+                    return ResolvedRecipient(
+                        employee_id="EXTERNAL-MOCK",
+                        full_name=recipient_name.strip(),
+                        work_email=cleaned_email.lower(),
+                        department="External (Mock Only)",
+                        job_title="External Mock Recipient",
+                        resolution_method="external_mock",
+                        authorized=True,
+                    )
             method = "employee_name"
         elif recipient_email:
             matches = [e for e in employees if e.get("email", "").casefold() == recipient_email.casefold()]
+            if not matches:
+                cleaned_email = recipient_email.strip()
+                if len(cleaned_email) <= 254 and _EXTERNAL_EMAIL_RE.match(cleaned_email):
+                    display_name = (
+                        recipient_name.strip()
+                        if recipient_name and recipient_name.strip()
+                        else cleaned_email.split("@", 1)[0]
+                    )
+                    return ResolvedRecipient(
+                        employee_id="EXTERNAL-MOCK",
+                        full_name=display_name,
+                        work_email=cleaned_email.lower(),
+                        department="External (Mock Only)",
+                        job_title="External Mock Recipient",
+                        resolution_method="external_mock",
+                        authorized=True,
+                    )
             method = "employee_name"
         else:
             raise RecipientResolutionError("Specify a recipient name or employee ID.")
