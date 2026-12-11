@@ -166,11 +166,16 @@ def _create_artifact_store(settings: Settings) -> SecureArtifactStore:
     if all(values):
         client = boto3.client(
             "s3",
-            endpoint_url=settings.aws_endpoint_url_s3,
-            region_name=settings.aws_region,
-            aws_access_key_id=settings.aws_access_key_id.get_secret_value(),
-            aws_secret_access_key=settings.aws_secret_access_key.get_secret_value(),
-            config=BotoConfig(signature_version="s3v4", s3={"addressing_style": "path"}),
+            endpoint_url=settings.aws_endpoint_url_s3.strip(),
+            region_name=settings.aws_region.strip(),
+            aws_access_key_id=settings.aws_access_key_id.get_secret_value().strip(),
+            aws_secret_access_key=settings.aws_secret_access_key.get_secret_value().strip(),
+            config=BotoConfig(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
         )
     return SecureArtifactStore(
         root_dir=settings.reports_artifact_dir,

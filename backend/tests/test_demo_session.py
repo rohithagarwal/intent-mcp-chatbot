@@ -166,3 +166,13 @@ def test_generic_department_head_without_department_still_requests_clarification
     result = validate_intent_output("Draft an email to the department head about project updates.", llm_out)
     assert result.requires_clarification is True
     assert any(g.parameter_group == "department_identifier" for g in result.required_parameters_missing)
+
+
+def test_external_mock_recipient_resolution_allows_validated_address() -> None:
+    from app.services.recipient_resolution import RecipientResolutionService
+
+    resolver = RecipientResolutionService()
+    resolved = resolver.resolve(recipient_name="Rohith", recipient_email="rohith@gmail.com")
+    assert resolved.work_email == "rohith@gmail.com"
+    assert resolved.resolution_method == "external_mock"
+    assert resolved.authorized is True
