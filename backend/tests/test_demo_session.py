@@ -176,3 +176,74 @@ def test_external_mock_recipient_resolution_allows_validated_address() -> None:
     assert resolved.work_email == "rohith@gmail.com"
     assert resolved.resolution_method == "external_mock"
     assert resolved.authorized is True
+
+
+def test_scenario1_department_head_even_when_llm_leaves_recipient_name_none() -> None:
+    llm_out = LLMIntentOutput(
+        intent=IntentName.DRAFT_EMAIL,
+        entities=IntentEntities(
+            department_name="AI Engineering",
+            recipient_name=None,
+            recipient_email=None,
+            email_purpose="project update",
+        ),
+        required_parameters_missing=["recipient_name"],
+        requires_clarification=True,
+        clarification_question="What is the name or email address of the AI Engineering department head?",
+        confidence=0.91,
+    )
+    result = validate_intent_output("Draft an email to the AI Engineering department head.", llm_out)
+    assert result.entities.department_name == "AI Engineering"
+    assert result.entities.recipient_name == "AI Engineering department head"
+    assert result.requires_clarification is False
+    assert result.required_parameters_missing == []
+
+
+def test_scenario2_explicit_mailto_email_extracted_and_prioritized_over_head(tmp_path) -> None:
+    import asyncio
+    from app.services.email_assistant import EmailAssistantService
+    from app.skills.email_skill import EmailAssistantSkill
+    from app.skills.schemas import EmailSkillInput, ExecutionContext
+
+    llm_out = LLMIntentOutput(
+        intent=IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL,
+        entities=IntentEntities(
+            report_type="delayed_projects",
+            report_format="pdf",
+            department_name="AI Engineering",
+            recipient_name="AI Engineering department head",
+            recipient_email=None,
+            email_purpose="summarize the delays",
+        ),
+        required_parameters_missing=["recipient_email"],
+        requires_clarification=True,
+        clarification_question="Who is the recipient for the email draft?",
+        confidence=0.93,
+    )
+    query = (
+        "Generate a PDF report of delayed projects and draft an email to the AI Engineering "
+        "department head summarizing the delays. [rohith@gmail.com](mailto:rohith@gmail.com)"
+    )
+    validated = validate_intent_output(query, llm_out)
+    assert validated.entities.recipient_email == "rohith@gmail.com"
+    assert validated.requires_clarification is False
+    assert validated.required_parameters_missing == []
+
+    svc = EmailAssistantService(str(tmp_path / "email_s2.sqlite3"))
+    skill = EmailAssistantSkill(service=svc, require_authenticated_principal=True)
+    skill_input = EmailSkillInput(
+        operation="draft_email",
+        recipient_name=validated.entities.recipient_name,
+        recipient_email=validated.entities.recipient_email,
+        department_name=validated.entities.department_name,
+        email_purpose=validated.entities.email_purpose,
+    )
+    ctx = ExecutionContext(
+        request_id="req-s2",
+        granted_permissions=frozenset({"db:read", "email:draft"}),
+        principal_id="demo-session#demo_11112222333344445555666677778888",
+        authenticated=True,
+    )
+    res = asyncio.run(skill.execute(skill_input, ctx))
+    assert res.skill_name == "email_assistant"
+    assert res.data["draft"]["recipient"] == "rohith@gmail.com"
