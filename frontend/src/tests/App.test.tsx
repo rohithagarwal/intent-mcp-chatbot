@@ -200,4 +200,46 @@ describe("App interactive flows", () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
+
+  it("merges short clarification follow-up answers with the pending original request", async () => {
+    const user = userEvent.setup();
+    const client = buildMockClient({
+      sendChatQuery: vi
+        .fn()
+        .mockResolvedValueOnce({
+          data: {
+            ...buildAgentResponseForStatus("clarification_required"),
+            answer: "Which recipient should I use?",
+            clarification_question: "Which recipient should I use?",
+          },
+          requestId: "req-c1",
+        })
+        .mockResolvedValueOnce({
+          data: {
+            ...buildAgentResponseForStatus("completed"),
+            answer: "Draft created for rohith@gmail.com.",
+          },
+          requestId: "req-c2",
+        }),
+    });
+
+    render(<App apiClient={client} coldStartRetryDelaysMs={[0]} />);
+    const textarea = await screen.findByLabelText(/Enter a self-contained question/i);
+    await user.type(textarea, "Draft an email to the department head");
+    await user.click(screen.getByRole("button", { name: /^Send$/i }));
+
+    expect((await screen.findAllByText(/Which recipient should I use\?/i)).length).toBeGreaterThan(0);
+
+    await user.type(textarea, "rohith@gmail.com");
+    await user.click(screen.getByRole("button", { name: /^Send$/i }));
+
+    await waitFor(() =>
+      expect(client.sendChatQuery).toHaveBeenNthCalledWith(
+        2,
+        "Draft an email to the department head (rohith@gmail.com)",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
+    );
+    expect(await screen.findByText(/Draft created for rohith@gmail\.com\./i)).toBeInTheDocument();
+  });
 });

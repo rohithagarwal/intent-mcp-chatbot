@@ -34,6 +34,24 @@ _DEPT_HEAD_PREFIX_RE = re.compile(
     r"\b(?:the\s+)?([A-Za-z][A-Za-z &]{1,40}?)\s+(?:department\s+head|dept\s+head)\b",
     re.IGNORECASE,
 )
+_MAILTO_RE = re.compile(
+    r"\[([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\]\(mailto:[^)]+\)",
+    re.IGNORECASE,
+)
+_EMAIL_IN_QUERY_RE = re.compile(
+    r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b",
+)
+
+
+def _extract_explicit_email(normalized_query: str) -> str | None:
+    """Extract an explicit email address (plain or markdown mailto) from the query."""
+    mailto_match = _MAILTO_RE.search(normalized_query)
+    if mailto_match:
+        return mailto_match.group(1).strip().lower()
+    email_match = _EMAIL_IN_QUERY_RE.search(normalized_query)
+    if email_match:
+        return email_match.group(1).strip().lower()
+    return None
 
 
 def _infer_department_for_head_recipient(
@@ -41,10 +59,8 @@ def _infer_department_for_head_recipient(
     intent: IntentName,
     entities: IntentEntities,
 ) -> tuple[IntentEntities, bool]:
-    """Populate department_name when a department-head recipient names the department."""
+    """Populate department_name / recipient_name when a department-head recipient names the department."""
     if intent not in {IntentName.DRAFT_EMAIL, IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL}:
-        return entities, False
-    if entities.department_name is not None:
         return entities, False
 
     rec_name = (entities.recipient_name or "").strip()
@@ -56,16 +72,30 @@ def _infer_department_for_head_recipient(
         or "dept head" in rec_lower
         or "department head" in query_lower
         or "head of" in query_lower
+        or "dept head" in query_lower
     )
     if not mentions_head:
         return entities, False
 
-    for dept in _KNOWN_DEPARTMENTS:
-        dept_lower = dept.casefold()
-        if dept_lower in rec_lower or dept_lower in query_lower:
-            return entities.model_copy(update={"department_name": dept}), True
+    dept_name = entities.department_name
+    if dept_name is None:
+        for dept in _KNOWN_DEPARTMENTS:
+            dept_lower = dept.casefold()
+            if dept_lower in rec_lower or dept_lower in query_lower:
+                dept_name = dept
+                break
 
-    return entities, False
+    if dept_name is None:
+        return entities, False
+
+    updates: dict[str, object] = {}
+    if entities.department_name is None:
+        updates["department_name"] = dept_name
+    if entities.recipient_name is None and entities.recipient_email is None:
+        updates["recipient_name"] = f"{dept_name} department head"
+    if updates:
+        return entities.model_copy(update=updates), True
+    return entities, True
 
 
 def validate_and_normalize_query(raw_query: str, *, max_length: int = 4000) -> str:
@@ -123,10 +153,18 @@ def validate_intent_output(
 ) -> IntentDetectionResult:
     """Enforce INTENT_CATALOG invariants and resolve contradictory model outputs."""
     definition = INTENT_CATALOG[llm_output.intent]
+    entities = llm_output.entities
+    extracted_explicit_email = False
+    if llm_output.intent in {IntentName.DRAFT_EMAIL, IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL}:
+        if entities.recipient_email is None:
+            explicit_email = _extract_explicit_email(normalized_query)
+            if explicit_email is not None:
+                entities = entities.model_copy(update={"recipient_email": explicit_email})
+                extracted_explicit_email = True
     entities, inferred_head_dept = _infer_department_for_head_recipient(
         normalized_query,
         llm_output.intent,
-        llm_output.entities,
+        entities,
     )
     is_low_confidence = llm_output.confidence < min_confidence
     classification_summary = _ensure_safe_summary(llm_output)
@@ -201,7 +239,7 @@ def validate_intent_output(
 
     if llm_output.intent == IntentName.AMBIGUOUS:
         requires_clarification = True
-    elif inferred_head_dept and not missing_groups:
+    elif (inferred_head_dept or extracted_explicit_email) and not missing_groups:
         requires_clarification = False
     else:
         requires_clarification = bool(missing_groups) or llm_output.requires_clarification

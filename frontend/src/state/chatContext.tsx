@@ -381,6 +381,21 @@ export function ChatProvider({
         return;
       }
 
+      let effectiveQuery = validation.normalizedQuery;
+      const lastTurn = state.turns[state.turns.length - 1];
+      const prevUserTurn = state.turns[state.turns.length - 2];
+      const startsNewCommand = /^(show|list|get|find|search|compare|generate|create|draft|write|send|what|who|which|how)\b/i.test(
+        effectiveQuery,
+      );
+      if (
+        lastTurn?.role === "assistant" &&
+        lastTurn.response.status === "clarification_required" &&
+        prevUserTurn?.role === "user" &&
+        (effectiveQuery.includes("@") || (!startsNewCommand && effectiveQuery.length <= 80))
+      ) {
+        effectiveQuery = `${prevUserTurn.query} (${effectiveQuery})`.slice(0, 4000);
+      }
+
       if (resolvedTurnstileSiteKey && !turnstileToken) {
         dispatch({
           type: "SET_COMPOSER_VALIDATION_ERROR",
@@ -412,7 +427,7 @@ export function ChatProvider({
           requestOptions.turnstileToken = turnstileToken;
         }
         const { data, requestId } = await resolvedApi.sendChatQuery(
-          validation.normalizedQuery,
+          effectiveQuery,
           requestOptions,
         );
 
