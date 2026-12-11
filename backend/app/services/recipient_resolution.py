@@ -61,6 +61,23 @@ class RecipientResolutionService:
             method = "department_head"
         elif employee_id:
             matches = [e for e in employees if e.get("employee_id", "").casefold() == employee_id.casefold()]
+            if not matches and recipient_email:
+                cleaned_email = recipient_email.strip()
+                if len(cleaned_email) <= 254 and _EXTERNAL_EMAIL_RE.match(cleaned_email):
+                    display_name = (
+                        recipient_name.strip()
+                        if recipient_name and recipient_name.strip()
+                        else cleaned_email.split("@", 1)[0]
+                    )
+                    return ResolvedRecipient(
+                        employee_id="EXTERNAL-MOCK",
+                        full_name=display_name,
+                        work_email=cleaned_email.lower(),
+                        department="External (Mock Only)",
+                        job_title="External Mock Recipient",
+                        resolution_method="external_mock",
+                        authorized=True,
+                    )
             method = "employee_id"
         elif recipient_name:
             query = recipient_name.strip().casefold()
@@ -81,9 +98,9 @@ class RecipientResolutionService:
                     )
             method = "employee_name"
         elif recipient_email:
-            matches = [e for e in employees if e.get("email", "").casefold() == recipient_email.casefold()]
+            cleaned_email = recipient_email.strip()
+            matches = [e for e in employees if e.get("email", "").casefold() == cleaned_email.casefold()]
             if not matches:
-                cleaned_email = recipient_email.strip()
                 if len(cleaned_email) <= 254 and _EXTERNAL_EMAIL_RE.match(cleaned_email):
                     display_name = (
                         recipient_name.strip()
