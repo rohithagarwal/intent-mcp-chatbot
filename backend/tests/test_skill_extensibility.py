@@ -135,6 +135,7 @@ def test_registry_register_unregister_enable_disable_and_unknown_config() -> Non
         "document",
         "email_assistant",
         "report_generation",
+        "timesheet",
     ]
 
     # Cannot unregister 'database' while 'business' depends on it unless force=True

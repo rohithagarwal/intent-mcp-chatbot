@@ -29,6 +29,7 @@ from app.api.llm import router as llm_router
 from app.api.reports import router as reports_router
 from app.api.email import router as email_router
 from app.api.session import router as session_router
+from app.api.timesheets import router as timesheets_router
 from app.config import Settings, get_settings
 from app.guardrails.pii import PIIRedactor
 from app.guardrails.service import create_guardrails_service
@@ -48,12 +49,14 @@ from app.reports.storage import SecureArtifactStore
 from app.services.intent_service import IntentService
 from app.services.email_assistant import EmailAssistantService
 from app.services.llm_service import LLMService
+from app.services.timesheet_service import TimesheetService
 from app.skills.api_skill import APISkill
 from app.skills.business_skill import BusinessSkill
 from app.skills.database_skill import DatabaseSkill
 from app.skills.document_skill import DocumentSkill
 from app.skills.email_skill import EmailAssistantSkill
 from app.skills.report_skill import ReportGenerationSkill
+from app.skills.timesheet_skill import TimesheetSkill
 from app.skills.providers.mcp import (
     MCPAPIDataProvider,
     MCPDatabaseDataProvider,
@@ -81,6 +84,7 @@ def build_default_skill_registry(
     artifact_store: SecureArtifactStore | None = None,
     pii_redactor: PIIRedactor | None = None,
     email_service: EmailAssistantService | None = None,
+    timesheet_service: TimesheetService | None = None,
 ) -> SkillRegistry:
     """Register Phase 4 skills, apply trusted enable/disable config, and validate all."""
     if mcp_client_manager is not None:
@@ -130,6 +134,19 @@ def build_default_skill_registry(
         artifact_store=resolved_store,
         require_authenticated_principal=bool(settings and settings.app_env in {"production", "staging"}),
         enabled=not (settings and settings.app_env == "production") or settings.email_production_enabled,
+    ))
+    production_timesheet_disabled = bool(
+        settings
+        and settings.app_env == "production"
+        and not settings.email_production_enabled
+        and not settings.email_database_url
+    )
+    resolved_timesheet_service = timesheet_service
+    if resolved_timesheet_service is None and not production_timesheet_disabled:
+        resolved_timesheet_service = TimesheetService()
+    registry.register(TimesheetSkill(
+        resolved_timesheet_service,
+        enabled=not production_timesheet_disabled,
     ))
     disabled_skills = list(settings.skills_disabled) if settings is not None else []
     if mcp_client_manager is not None:
@@ -243,13 +260,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.mcp_client_manager = None
     app.state.skill_registry = None
     app.state.artifact_store = _create_artifact_store(settings)
+    email_db = settings.email_database_path or str(Path(__file__).resolve().parents[1] / "data" / "email_assistant.sqlite3")
+    email_db_url = settings.email_database_url.get_secret_value() if settings.email_database_url else None
     if settings.app_env == "production" and not settings.email_production_enabled:
         # No local/ephemeral production fallback: email paths are disabled below.
         app.state.email_assistant = None
     else:
-        email_db = settings.email_database_path or str(Path(__file__).resolve().parents[1] / "data" / "email_assistant.sqlite3")
-        email_db_url = settings.email_database_url.get_secret_value() if settings.email_database_url else None
         app.state.email_assistant = EmailAssistantService(email_db, database_url=email_db_url)
+    if settings.app_env == "production" and not settings.email_production_enabled and not email_db_url:
+        app.state.timesheet_service = None
+    else:
+        app.state.timesheet_service = TimesheetService(email_db, database_url=email_db_url)
     app.state.email_operations_enabled = (
         settings.app_env != "production" or settings.email_production_enabled
     )
@@ -320,6 +341,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             artifact_store=app.state.artifact_store,
             pii_redactor=bootstrap_guardrails.pii_redactor,
             email_service=app.state.email_assistant,
+            timesheet_service=app.state.timesheet_service,
         )
         app.state.skill_registry = skill_registry
         try:
@@ -425,6 +447,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             except Exception as exc:  # noqa: BLE001
                 logger.error(
                     "Error closing email persistence connection during shutdown",
+                    extra={"error": type(exc).__name__},
+                )
+        timesheet_service_ref: TimesheetService | None = getattr(app.state, "timesheet_service", None)
+        if timesheet_service_ref is not None:
+            try:
+                timesheet_service_ref.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.error(
+                    "Error closing timesheet persistence connection during shutdown",
                     extra={"error": type(exc).__name__},
                 )
         logger.info("Application shutting down")
@@ -535,6 +566,7 @@ def create_app(
     application.include_router(agent_router)
     application.include_router(reports_router)
     application.include_router(email_router)
+    application.include_router(timesheets_router)
     application.include_router(session_router)
     if resolved_settings.app_env == "development":
         application.include_router(llm_router)

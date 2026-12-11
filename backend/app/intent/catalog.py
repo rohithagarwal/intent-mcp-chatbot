@@ -64,6 +64,14 @@ PARAMETER_GROUPS: dict[str, MissingParameterGroup] = {
         parameter_group="email_recipient",
         accepted_fields=["recipient_name", "recipient_email"],
     ),
+    "timesheet_project": MissingParameterGroup(
+        parameter_group="timesheet_project",
+        accepted_fields=["project_name", "project_id"],
+    ),
+    "timesheet_hours": MissingParameterGroup(
+        parameter_group="timesheet_hours",
+        accepted_fields=["hours", "start_time"],
+    ),
 }
 
 FIELD_TO_PARAMETER_GROUP: dict[EntityFieldName, MissingParameterGroup] = {
@@ -254,6 +262,46 @@ INTENT_CATALOG: dict[IntentName, IntentDefinition] = {
         optional_fields=("recipient_name", "recipient_email", "email_subject", "email_purpose", "email_tone", "department_name", "report_format", "project_status"),
         clarification_prompt_hint="Specify the report scope and email recipient.",
         broad_listing_allowed=False,
+    ),
+    IntentName.LOG_TIMESHEET: IntentDefinition(
+        name=IntentName.LOG_TIMESHEET,
+        description="Create a new synthetic timesheet entry with project, date, hours, and description.",
+        required_groups=(PARAMETER_GROUPS["timesheet_project"], PARAMETER_GROUPS["timesheet_hours"]),
+        optional_fields=("project_name", "project_id", "task_id", "hours", "start_time", "end_time", "break_minutes", "work_date", "billable", "work_description"),
+        clarification_prompt_hint="Which project and how many hours would you like to log on your timesheet?",
+        broad_listing_allowed=False,
+    ),
+    IntentName.VIEW_TIMESHEETS: IntentDefinition(
+        name=IntentName.VIEW_TIMESHEETS,
+        description="View session timesheet entries, weekly/monthly totals, billable hours, or pending submissions.",
+        required_groups=(),
+        optional_fields=("project_name", "project_id", "department_name", "time_period", "start_date", "end_date", "billable", "timesheet_status", "group_by"),
+        clarification_prompt_hint="Which time period or project would you like to view timesheets for?",
+        broad_listing_allowed=True,
+    ),
+    IntentName.UPDATE_TIMESHEET: IntentDefinition(
+        name=IntentName.UPDATE_TIMESHEET,
+        description="Edit or delete an eligible draft or returned timesheet entry.",
+        required_groups=(),
+        optional_fields=("timesheet_id", "project_name", "project_id", "hours", "start_time", "end_time", "break_minutes", "work_date", "billable", "work_description", "timesheet_action"),
+        clarification_prompt_hint="Which timesheet entry and what changes would you like to apply?",
+        broad_listing_allowed=False,
+    ),
+    IntentName.SUBMIT_TIMESHEET: IntentDefinition(
+        name=IntentName.SUBMIT_TIMESHEET,
+        description="Submit draft or corrected timesheet entries for simulated manager approval.",
+        required_groups=(),
+        optional_fields=("timesheet_id", "time_period", "start_date", "end_date"),
+        clarification_prompt_hint="Which timesheet entry or date range should be submitted?",
+        broad_listing_allowed=True,
+    ),
+    IntentName.APPROVE_TIMESHEET: IntentDefinition(
+        name=IntentName.APPROVE_TIMESHEET,
+        description="Approve, reject, return for correction, or reopen a timesheet entry (simulated demo approval).",
+        required_groups=(),
+        optional_fields=("timesheet_id", "timesheet_action", "rejection_reason", "department_name"),
+        clarification_prompt_hint="Specify the timesheet entry or approval action (approve, reject, return for correction).",
+        broad_listing_allowed=True,
     ),
     IntentName.GENERAL_CONVERSATION: IntentDefinition(
         name=IntentName.GENERAL_CONVERSATION,

@@ -44,6 +44,17 @@ _TYPE_ALIASES: dict[str, str] = {
     "weekly_summary": "weekly_activity",
     "monthly": "monthly_activity",
     "monthly_summary": "monthly_activity",
+    "timesheet": "weekly_activity",
+    "timesheets": "weekly_activity",
+    "timesheet_summary": "weekly_activity",
+    "daily_timesheet": "weekly_activity",
+    "weekly_timesheet": "weekly_activity",
+    "monthly_timesheet": "monthly_activity",
+    "pending_timesheets": "weekly_activity",
+    "pending_timesheet_approvals": "weekly_activity",
+    "billable_hours": "monthly_activity",
+    "utilization": "monthly_activity",
+    "overtime": "weekly_activity",
     "tasks": "task_status",
     "pending_tasks": "task_status",
     "task_productivity": "task_status",
@@ -561,7 +572,9 @@ def build_report_bundle(
             "timesheet_entries": len(filtered_ts),
             "total_logged_hours": total_h,
             "billable_hours": bill_h,
+            "non_billable_hours": round(total_h - bill_h, 1),
             "approved_entries": sum(1 for t in filtered_ts if t.get("approval_status") == "approved"),
+            "pending_entries": sum(1 for t in filtered_ts if t.get("approval_status") in {"submitted", "pending_approval"}),
         }
         window_lbl = "Weekly Activity Report" if resolved_type == "weekly_activity" else "Monthly Activity & Performance Report"
         title = window_lbl

@@ -79,6 +79,7 @@ export function emptyEntities(overrides: Partial<IntentEntities> = {}): IntentEn
     department_name: null,
     customer_name: null,
     customer_id: null,
+    task_id: null,
     task_status: null,
     policy_topic: null,
     document_name: null,
@@ -98,6 +99,17 @@ export function emptyEntities(overrides: Partial<IntentEntities> = {}): IntentEn
     email_body: null,
     draft_id: null,
     artifact_id: null,
+    timesheet_id: null,
+    hours: null,
+    start_time: null,
+    end_time: null,
+    break_minutes: null,
+    work_date: null,
+    billable: null,
+    timesheet_status: null,
+    timesheet_action: null,
+    work_description: null,
+    rejection_reason: null,
     ...overrides,
   };
 }
@@ -127,6 +139,7 @@ export function buildAgentResponseForStatus(
     ],
     generated_artifacts: [],
     email_draft: null,
+    timesheet_result: null,
     execution_trace: {
       trace_id: "trace-001",
       request_id: "req-001",

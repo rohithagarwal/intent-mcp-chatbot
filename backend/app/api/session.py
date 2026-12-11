@@ -129,6 +129,12 @@ async def reset_demo_session(
                             email_service.delete(draft.id, owner, actor_principal=owner)
                         except Exception:
                             pass
+            timesheet_service = getattr(request.app.state, "timesheet_service", None)
+            if timesheet_service is not None:
+                try:
+                    timesheet_service.cleanup_session(owner)
+                except Exception:
+                    pass
         except HTTPException:
             # Expired/invalid prior token still allows issuing a clean fresh demo session.
             pass

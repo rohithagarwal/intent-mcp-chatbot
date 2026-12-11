@@ -396,6 +396,7 @@ class TestFastAPIMCPLifecycle:
                 "document",
                 "email_assistant",
                 "report_generation",
+                "timesheet",
             ]
 
             # Client-supplied permissions rejected at API boundary

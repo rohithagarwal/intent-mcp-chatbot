@@ -409,3 +409,43 @@ class EmailSkillOutput(BaseModel):
     operation: Literal["draft_email"]
     draft: dict[str, Any]
     is_synthetic: bool = True
+
+
+class TimesheetSkillInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal[
+        "log_timesheet",
+        "view_timesheets",
+        "update_timesheet",
+        "submit_timesheet",
+        "approve_timesheet",
+    ]
+    timesheet_id: str | None = None
+    project_name: str | None = None
+    project_id: str | None = None
+    task_id: str | None = None
+    department_name: str | None = None
+    hours: float | None = Field(default=None, gt=0.0, le=24.0)
+    start_time: str | None = None
+    end_time: str | None = None
+    break_minutes: int | None = Field(default=None, ge=0, le=480)
+    work_date: str | None = None
+    time_period: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    billable: bool | None = None
+    timesheet_status: str | None = None
+    timesheet_action: str | None = None
+    work_description: str | None = None
+    rejection_reason: str | None = None
+    group_by: str | None = None
+    raw_query: str | None = None
+
+
+class TimesheetSkillOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: str
+    entry: dict[str, Any] | None = None
+    entries: list[dict[str, Any]] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+    is_synthetic: bool = True

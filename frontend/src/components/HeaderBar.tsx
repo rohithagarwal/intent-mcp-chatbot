@@ -9,8 +9,11 @@ export interface HeaderBarProps {
   capabilitiesCount: number;
   draftsOpen?: boolean;
   draftsCount?: number;
+  timesheetsOpen?: boolean;
+  timesheetsCount?: number;
   onToggleCapabilities: () => void;
   onToggleDrafts?: () => void;
+  onToggleTimesheets?: () => void;
   onRefresh: () => void;
   onClearSession: () => void;
   auth?: AuthSessionControls;
@@ -24,8 +27,11 @@ export function HeaderBar({
   capabilitiesCount,
   draftsOpen = false,
   draftsCount = 0,
+  timesheetsOpen = false,
+  timesheetsCount = 0,
   onToggleCapabilities,
   onToggleDrafts,
+  onToggleTimesheets,
   onRefresh,
   onClearSession,
   auth,
@@ -80,6 +86,17 @@ export function HeaderBar({
             onClick={onToggleDrafts}
           >
             Email Drafts{draftsCount > 0 ? ` (${draftsCount})` : ""}
+          </button>
+        ) : null}
+
+        {onToggleTimesheets ? (
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            aria-expanded={timesheetsOpen}
+            onClick={onToggleTimesheets}
+          >
+            Timesheets{timesheetsCount > 0 ? ` (${timesheetsCount})` : ""}
           </button>
         ) : null}
 

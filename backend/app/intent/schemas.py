@@ -41,6 +41,11 @@ class IntentName(str, Enum):
     GENERATE_REPORT = "generate_report"
     DRAFT_EMAIL = "draft_email"
     GENERATE_REPORT_AND_DRAFT_EMAIL = "generate_report_and_draft_email"
+    LOG_TIMESHEET = "log_timesheet"
+    VIEW_TIMESHEETS = "view_timesheets"
+    UPDATE_TIMESHEET = "update_timesheet"
+    SUBMIT_TIMESHEET = "submit_timesheet"
+    APPROVE_TIMESHEET = "approve_timesheet"
     GENERAL_CONVERSATION = "general_conversation"
     AMBIGUOUS = "ambiguous"
     UNSUPPORTED = "unsupported"
@@ -55,6 +60,7 @@ EntityFieldName = Literal[
     "department_name",
     "customer_name",
     "customer_id",
+    "task_id",
     "task_status",
     "policy_topic",
     "document_name",
@@ -74,6 +80,17 @@ EntityFieldName = Literal[
     "email_body",
     "draft_id",
     "artifact_id",
+    "timesheet_id",
+    "hours",
+    "start_time",
+    "end_time",
+    "break_minutes",
+    "work_date",
+    "billable",
+    "timesheet_status",
+    "timesheet_action",
+    "work_description",
+    "rejection_reason",
 ]
 
 
@@ -92,6 +109,7 @@ class IntentEntities(BaseModel):
     department_name: str | None = Field(default=None, max_length=200)
     customer_name: str | None = Field(default=None, max_length=200)
     customer_id: str | None = Field(default=None, max_length=100)
+    task_id: str | None = Field(default=None, max_length=100)
     task_status: (
         Literal["pending", "in_progress", "completed", "blocked", "overdue", "all"] | None
     ) = None
@@ -113,6 +131,17 @@ class IntentEntities(BaseModel):
     email_body: str | None = Field(default=None, max_length=20000)
     draft_id: str | None = Field(default=None, max_length=64)
     artifact_id: str | None = Field(default=None, max_length=64)
+    timesheet_id: str | None = Field(default=None, max_length=64)
+    hours: float | None = Field(default=None, gt=0.0, le=24.0)
+    start_time: str | None = Field(default=None, max_length=16)
+    end_time: str | None = Field(default=None, max_length=16)
+    break_minutes: int | None = Field(default=None, ge=0, le=480)
+    work_date: str | None = Field(default=None, max_length=64)
+    billable: bool | None = None
+    timesheet_status: str | None = Field(default=None, max_length=32)
+    timesheet_action: str | None = Field(default=None, max_length=32)
+    work_description: str | None = Field(default=None, max_length=500)
+    rejection_reason: str | None = Field(default=None, max_length=500)
 
     @field_validator(
         "employee_name",
@@ -132,6 +161,8 @@ class IntentEntities(BaseModel):
         "sort_by",
         "recipient_name", "recipient_email", "email_subject", "email_purpose",
         "email_tone", "email_body", "draft_id", "artifact_id",
+        "timesheet_id", "start_time", "end_time", "work_date",
+        "timesheet_status", "timesheet_action", "work_description", "rejection_reason",
         mode="before",
     )
     @classmethod

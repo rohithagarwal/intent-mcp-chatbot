@@ -37,6 +37,36 @@ const STARTER_QUERIES = [
     prompt: "Show all delayed projects and their deadlines",
     action: "query" as const,
   },
+  {
+    title: "Log Working Hours",
+    prompt: "Log 8 hours for the MCP Gateway Rollout project yesterday",
+    action: "query" as const,
+  },
+  {
+    title: "View My Timesheet",
+    prompt: "Show my timesheet entries for this week",
+    action: "query" as const,
+  },
+  {
+    title: "Update Timesheet",
+    prompt: "Update my last timesheet entry to 6.5 hours",
+    action: "query" as const,
+  },
+  {
+    title: "Submit Timesheet",
+    prompt: "Submit my draft timesheets for approval",
+    action: "query" as const,
+  },
+  {
+    title: "Approval Queue",
+    prompt: "Open saved timesheets, simulated manager approvals, and audit history",
+    action: "timesheets" as const,
+  },
+  {
+    title: "Timesheet Reports",
+    prompt: "Generate a PDF weekly timesheet summary report",
+    action: "query" as const,
+  },
 ] as const;
 
 export interface ChatTimelineProps {
@@ -47,6 +77,7 @@ export interface ChatTimelineProps {
   };
   onStarterSelect: (query: string) => void;
   onOpenDrafts?: () => void;
+  onOpenTimesheets?: () => void;
   onStopWaiting: () => void;
   onRetryQuery: (query: string) => void;
   onPrefillDraft: (query: string) => void;
@@ -57,6 +88,7 @@ export function ChatTimeline({
   inFlight,
   onStarterSelect,
   onOpenDrafts,
+  onOpenTimesheets,
   onStopWaiting,
   onRetryQuery,
   onPrefillDraft,
@@ -81,6 +113,10 @@ export function ChatTimeline({
                 onClick={() => {
                   if (item.action === "drafts" && onOpenDrafts) {
                     onOpenDrafts();
+                    return;
+                  }
+                  if (item.action === "timesheets" && onOpenTimesheets) {
+                    onOpenTimesheets();
                     return;
                   }
                   onStarterSelect(item.prompt);

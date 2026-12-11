@@ -17,6 +17,11 @@ export const INTENT_NAMES = [
   "generate_report",
   "draft_email",
   "generate_report_and_draft_email",
+  "log_timesheet",
+  "view_timesheets",
+  "update_timesheet",
+  "submit_timesheet",
+  "approve_timesheet",
   "general_conversation",
   "ambiguous",
   "unsupported",
@@ -34,6 +39,7 @@ export const ENTITY_FIELD_NAMES = [
   "department_name",
   "customer_name",
   "customer_id",
+  "task_id",
   "task_status",
   "policy_topic",
   "document_name",
@@ -53,6 +59,17 @@ export const ENTITY_FIELD_NAMES = [
   "email_body",
   "draft_id",
   "artifact_id",
+  "timesheet_id",
+  "hours",
+  "start_time",
+  "end_time",
+  "break_minutes",
+  "work_date",
+  "billable",
+  "timesheet_status",
+  "timesheet_action",
+  "work_description",
+  "rejection_reason",
 ] as const;
 
 export const EntityFieldNameSchema = z.enum(ENTITY_FIELD_NAMES);
@@ -86,6 +103,7 @@ export const IntentEntitiesSchema = z.strictObject({
   department_name: z.string().max(200).nullable().default(null),
   customer_name: z.string().max(200).nullable().default(null),
   customer_id: z.string().max(100).nullable().default(null),
+  task_id: z.string().max(100).nullable().default(null),
   task_status: z.enum(TASK_STATUSES).nullable().default(null),
   policy_topic: z.string().max(200).nullable().default(null),
   document_name: z.string().max(200).nullable().default(null),
@@ -105,6 +123,17 @@ export const IntentEntitiesSchema = z.strictObject({
   email_body: z.string().max(20000).nullable().default(null),
   draft_id: z.string().max(64).nullable().default(null),
   artifact_id: z.string().max(64).nullable().default(null),
+  timesheet_id: z.string().max(64).nullable().default(null),
+  hours: z.number().nullable().default(null),
+  start_time: z.string().max(16).nullable().default(null),
+  end_time: z.string().max(16).nullable().default(null),
+  break_minutes: z.number().int().nullable().default(null),
+  work_date: z.string().max(32).nullable().default(null),
+  billable: z.boolean().nullable().default(null),
+  timesheet_status: z.string().max(64).nullable().default(null),
+  timesheet_action: z.string().max(64).nullable().default(null),
+  work_description: z.string().max(2000).nullable().default(null),
+  rejection_reason: z.string().max(500).nullable().default(null),
 });
 export type IntentEntities = z.infer<typeof IntentEntitiesSchema>;
 
@@ -297,6 +326,62 @@ export const EmailDraftSchema = z.object({
 });
 export type EmailDraft = z.infer<typeof EmailDraftSchema>;
 
+export const TimesheetEntrySchema = z.object({
+  id: z.string(),
+  employee_id: z.string(),
+  employee_name: z.string(),
+  department: z.string(),
+  project_id: z.string(),
+  project_name: z.string(),
+  task_id: z.string().nullable().optional(),
+  work_date: z.string(),
+  start_time: z.string().nullable().optional(),
+  end_time: z.string().nullable().optional(),
+  break_minutes: z.number().int().nonnegative().default(0),
+  hours: z.number(),
+  billable: z.boolean().default(true),
+  entry_type: z.enum(["daily", "weekly"]).default("daily"),
+  description: z.string(),
+  submission_status: z.enum(["draft", "submitted", "resubmitted"]).default("draft"),
+  approval_status: z
+    .enum(["draft", "pending_approval", "approved", "rejected", "returned_for_correction"])
+    .default("draft"),
+  manager_id: z.string().nullable().optional(),
+  manager_name: z.string().nullable().optional(),
+  version: z.number().int().positive().default(1),
+  approval_hash: z.string().nullable().optional(),
+  rejection_reason: z.string().nullable().optional(),
+  submission_idempotency_key: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  is_synthetic: z.boolean().default(true),
+  simulated_approval: z.boolean().default(true),
+});
+export type TimesheetEntry = z.infer<typeof TimesheetEntrySchema>;
+
+export const TimesheetSummarySchema = z.object({
+  session_entries_count: z.number().int().nonnegative().default(0),
+  total_entries_count: z.number().int().nonnegative().default(0),
+  total_hours: z.number().default(0),
+  billable_hours: z.number().default(0),
+  non_billable_hours: z.number().default(0),
+  pending_approval_count: z.number().int().nonnegative().default(0),
+  draft_count: z.number().int().nonnegative().default(0),
+  hours_by_project: z.record(z.string(), z.number()).default({}),
+  hours_by_department: z.record(z.string(), z.number()).default({}),
+  is_synthetic: z.boolean().default(true),
+});
+export type TimesheetSummary = z.infer<typeof TimesheetSummarySchema>;
+
+export const TimesheetSkillResultSchema = z.object({
+  operation: z.string(),
+  entry: TimesheetEntrySchema.nullable().optional(),
+  entries: z.array(TimesheetEntrySchema).default([]),
+  summary: TimesheetSummarySchema.optional(),
+  is_synthetic: z.boolean().default(true),
+});
+export type TimesheetSkillResult = z.infer<typeof TimesheetSkillResultSchema>;
+
 export const AgentChatResponseSchema = z.strictObject({
   answer: z.string(),
   status: AgentResponseStatusSchema,
@@ -306,6 +391,7 @@ export const AgentChatResponseSchema = z.strictObject({
   sources: z.array(z.string()).default([]),
   generated_artifacts: z.array(ReportArtifactMetadataSchema).default([]),
   email_draft: EmailDraftSchema.nullable().default(null),
+  timesheet_result: TimesheetSkillResultSchema.nullable().default(null),
   execution_trace: ExecutionTraceSchema,
   used_synthesis_fallback: z.boolean().default(false),
   usage: LLMUsageSchema.nullable().default(null),

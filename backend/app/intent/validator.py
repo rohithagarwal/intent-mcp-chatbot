@@ -41,6 +41,27 @@ _MAILTO_RE = re.compile(
 _EMAIL_IN_QUERY_RE = re.compile(
     r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b",
 )
+_HOURS_IN_QUERY_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b", re.IGNORECASE)
+
+
+def _enrich_timesheet_entities(
+    normalized_query: str,
+    intent: IntentName,
+    entities: IntentEntities,
+) -> IntentEntities:
+    """Deterministically extract hours when Gemini omits numeric hours on timesheet intents."""
+    if intent not in {IntentName.LOG_TIMESHEET, IntentName.UPDATE_TIMESHEET}:
+        return entities
+    if entities.hours is None and entities.start_time is None:
+        matches = _HOURS_IN_QUERY_RE.findall(normalized_query)
+        if matches:
+            try:
+                val = float(matches[-1])
+                if 0.0 < val <= 24.0:
+                    return entities.model_copy(update={"hours": val})
+            except ValueError:
+                pass
+    return entities
 
 
 def _extract_explicit_email(normalized_query: str) -> str | None:
@@ -153,7 +174,7 @@ def validate_intent_output(
 ) -> IntentDetectionResult:
     """Enforce INTENT_CATALOG invariants and resolve contradictory model outputs."""
     definition = INTENT_CATALOG[llm_output.intent]
-    entities = llm_output.entities
+    entities = _enrich_timesheet_entities(normalized_query, llm_output.intent, llm_output.entities)
     extracted_explicit_email = False
     if llm_output.intent in {IntentName.DRAFT_EMAIL, IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL}:
         if entities.recipient_email is None:
