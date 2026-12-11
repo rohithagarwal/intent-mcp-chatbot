@@ -32,12 +32,21 @@ export interface ApiRequestOptions {
   fetchImpl?: typeof fetch;
 }
 
+type AccessTokenProvider = () => Promise<string | null>;
+let accessTokenProvider: AccessTokenProvider | null = null;
+
+/** Install the selected identity SDK's in-memory token reader. Tokens are never persisted here. */
+export function configureAccessTokenProvider(provider: AccessTokenProvider | null): void {
+  accessTokenProvider = provider;
+}
+
 export function resolveApiBaseUrl(explicitBaseUrl?: string): string {
   const configured = explicitBaseUrl ?? import.meta.env.VITE_API_BASE_URL ?? "";
   return configured.trim().replace(/\/+$/, "");
 }
 
 function mapHttpStatusToErrorCode(status: number): ApiErrorCode {
+  if (status === 401) return "UNAUTHORIZED";
   if (status === 403) return "FORBIDDEN";
   if (status === 422) return "VALIDATION_ERROR";
   if (status === 429) return "RATE_LIMITED";
@@ -64,7 +73,7 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
   path: string,
   schema: TSchema,
   options: ApiRequestOptions & {
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PUT" | "DELETE";
     body?: unknown;
   } = {},
 ): Promise<{ data: z.infer<TSchema>; requestId: string }> {
@@ -77,6 +86,10 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
     Accept: "application/json",
     "X-Request-ID": clientRequestId,
   };
+  if (accessTokenProvider) {
+    const accessToken = (await accessTokenProvider())?.trim();
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  }
   const trimmedTurnstile = options.turnstileToken?.trim();
   if (trimmedTurnstile) {
     headers["X-Turnstile-Token"] = trimmedTurnstile;
@@ -118,7 +131,9 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
 
   let rawJson: unknown = null;
   const contentType = response.headers.get("Content-Type") ?? "";
-  if (contentType.includes("application/json")) {
+  if (response.status === 204) {
+    rawJson = null;
+  } else if (contentType.includes("application/json")) {
     try {
       rawJson = await response.json();
     } catch {
@@ -172,4 +187,81 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
   }
 
   return { data: validated.data, requestId: responseRequestId };
+}
+
+/**
+ * Download binary/text files using the exact same Bearer accessTokenProvider
+ * and safe error mapping as JSON API calls.
+ */
+export async function requestAuthorizedBlob(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<{
+  blob: Blob;
+  contentType: string;
+  contentDisposition: string | null;
+  requestId: string;
+}> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const baseUrl = resolveApiBaseUrl(options.baseUrl);
+  const url = `${baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+  const clientRequestId = options.requestId ?? createSafeRequestId();
+
+  const headers: Record<string, string> = {
+    "X-Request-ID": clientRequestId,
+  };
+  if (accessTokenProvider) {
+    const accessToken = (await accessTokenProvider())?.trim();
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options.signal,
+    });
+  } catch (error: unknown) {
+    if (
+      (error instanceof DOMException || error instanceof Error) &&
+      error.name === "AbortError"
+    ) {
+      throw new ApiClientError(
+        "Stopped waiting for the download in the browser.",
+        { code: "WAIT_ABORTED", requestId: clientRequestId },
+      );
+    }
+    throw new ApiClientError("Unable to download report artifact.", {
+      code: "NETWORK_ERROR",
+      requestId: clientRequestId,
+    });
+  }
+
+  const responseRequestId =
+    response.headers.get("X-Request-ID")?.trim() || clientRequestId;
+
+  if (!response.ok) {
+    let message = `Report download failed (HTTP ${response.status}).`;
+    const ct = response.headers.get("Content-Type") ?? "";
+    if (ct.includes("application/json")) {
+      const body = await response.json().catch(() => null);
+      if (body !== null) {
+        message = extractHttpErrorMessage(response.status, body);
+      }
+    }
+    throw new ApiClientError(message, {
+      code: mapHttpStatusToErrorCode(response.status),
+      httpStatus: response.status,
+      requestId: responseRequestId,
+    });
+  }
+
+  const blob = await response.blob();
+  return {
+    blob,
+    contentType: response.headers.get("Content-Type") ?? blob.type,
+    contentDisposition: response.headers.get("Content-Disposition"),
+    requestId: responseRequestId,
+  };
 }

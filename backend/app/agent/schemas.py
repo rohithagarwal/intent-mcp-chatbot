@@ -135,6 +135,7 @@ class AgentResult(BaseModel):
     clarification_question: str | None = None
     sources: list[str] = Field(default_factory=list)
     generated_artifacts: list[ReportArtifactMetadata] = Field(default_factory=list)
+    email_draft: dict[str, Any] | None = None
     execution_trace: ExecutionTrace
     used_synthesis_fallback: bool = False
     usage: LLMUsage | None = None

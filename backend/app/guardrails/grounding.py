@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.agent.schemas import ExecutionBundle, ExecutionTrace
 
 _ENTITY_ID_RE = re.compile(r"\b(?:EMP|PRJ|TSK|CUST|ACT)-\d+\b", re.IGNORECASE)
+_OPAQUE_ID_RE = re.compile(r"\b(?:rep|eml)_[A-Za-z0-9_-]{8,64}\b")
 _CHUNK_REF_RE = re.compile(r"\bCHK-[0-9A-Za-z]+\b")
 _CANONICAL_CITATION_RE = re.compile(
     r"\b(?:docs|synthetic_demo_docs):[^\s,;\]()]+(?:#p\d+)?(?:\s*\([^)]+\))?(?:\s*\[CHK-[0-9A-Za-z]+\])?"
@@ -620,6 +621,27 @@ class OutputGrounder:
                     ],
                 )
 
+            known_opaque_ids = self._collect_known_opaque_ids(bundle=bundle)
+            cited_opaque_ids = {m.group(0) for m in _OPAQUE_ID_RE.finditer(answer)}
+            unknown_opaque_ids = sorted(cited_opaque_ids - known_opaque_ids)
+            if unknown_opaque_ids:
+                return OutputGuardrailDecision(
+                    action="fallback",
+                    final_answer="",
+                    category="grounding_violation",
+                    checks=[
+                        GuardrailCheckRecord(
+                            stage="output",
+                            action="fallback",
+                            category="grounding_violation",
+                            reason=(
+                                f"Detected ungrounded report/email identifier(s) not present in retrieved results: "
+                                f"{', '.join(unknown_opaque_ids[:5])}."
+                            ),
+                        )
+                    ],
+                )
+
             citation_error = self._validate_document_citations(
                 answer=answer,
                 bundle=bundle,
@@ -667,6 +689,21 @@ class OutputGrounder:
             entities_blob = intent_result.entities.model_dump_json()
             for match in _ENTITY_ID_RE.finditer(entities_blob):
                 known.add(match.group(0).upper())
+        return known
+
+    @staticmethod
+    def _collect_known_opaque_ids(*, bundle: ExecutionBundle) -> set[str]:
+        known: set[str] = set()
+        for res in bundle.results_by_step.values():
+            for src in res.sources:
+                for m in _OPAQUE_ID_RE.finditer(str(src)):
+                    known.add(m.group(0))
+            for m in _OPAQUE_ID_RE.finditer(res.summary):
+                known.add(m.group(0))
+            if isinstance(res.data, dict):
+                data_blob = json.dumps(res.data)
+                for m in _OPAQUE_ID_RE.finditer(data_blob):
+                    known.add(m.group(0))
         return known
 
     @staticmethod

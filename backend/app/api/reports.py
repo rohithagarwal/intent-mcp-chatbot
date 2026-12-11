@@ -36,6 +36,7 @@ def get_artifact_store(request: Request) -> SecureArtifactStore:
 )
 async def download_report_artifact(
     artifact_id: str,
+    request: Request,
     context: ExecutionContext = Depends(get_request_execution_context),
     artifact_store: SecureArtifactStore = Depends(get_artifact_store),
 ) -> Response:
@@ -46,8 +47,19 @@ async def download_report_artifact(
             detail="Permission denied: 'reports:generate' permission is required to download report artifacts.",
         )
 
+    if context.principal_id and context.authenticated:
+        owner_principal = context.principal_id
+    elif request.app.state.settings.app_env in {"production", "staging"}:
+        raise HTTPException(status_code=401, detail="Authenticated principal is required to download report artifacts.")
+    elif context.principal_id is None:
+        # Local synthetic/test contexts use a fixed non-user namespace. Staging
+        # and production contexts are rejected before artifact access.
+        owner_principal = "local-demo"
+    else:
+        raise HTTPException(status_code=401, detail="Authenticated principal is required to download report artifacts.")
+
     try:
-        meta, raw_bytes = artifact_store.read_artifact_bytes(artifact_id)
+        meta, raw_bytes = artifact_store.read_artifact_bytes(artifact_id, owner_principal=owner_principal)
     except ArtifactNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

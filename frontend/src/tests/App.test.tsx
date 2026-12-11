@@ -68,7 +68,7 @@ describe("App interactive flows", () => {
     await user.click(screen.getByRole("button", { name: /Hide details/i }));
 
     await user.click(screen.getByRole("button", { name: /Clear transcript/i }));
-    expect(screen.getByText(/Ask a question to start/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI Workplace Assistant/i)).toBeInTheDocument();
   });
 
   it("supports browser-side wait cancellation with Stop waiting without claiming backend cancellation", async () => {

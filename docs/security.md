@@ -1,5 +1,17 @@
 # Security & Guardrails Architecture
 
+## Email Principal and Production Database Controls
+
+Email draft ownership comes from the server-side `ExecutionContext.principal_id`; API request bodies cannot set it. In production/staging, email skill execution, email routes and report downloads require a verified authenticated principal. Draft CRUD, approval, cancellation, deletion, mock-delivery records and sent history are filtered to that principal. Artifact metadata is principal-bound and cross-principal lookup returns not-found. Audit entries record owner and actor principal.
+
+The OIDC verifier permits RS256, ES256 and EdDSA keys from configured JWKS and requires signature, issuer, audience, expiry, issued-at and subject validation. The selected provider is Auth0: set `OIDC_ISSUER` to the exact Auth0 issuer including its trailing slash, `OIDC_AUDIENCE` to the custom API identifier, and `OIDC_JWKS_URL` to that tenant's `/.well-known/jwks.json`. Permissions are backend configuration; user-supplied permission claims are ignored. Provider-group-to-permission mapping is not implemented, so current configured email permissions are shared among authenticated users. Configure an appropriate common access policy before enabling multiple user roles.
+
+The application-owned Neon role `email_app_role` has database access and read/write grants restricted to the `email_assistant` schema. It has no schema-create permission. The schema migration only adds a dedicated namespace, tables and indexes; it does not alter synthetic workplace tables or the MCP role. `EMAIL_DATABASE_URL` is stored in Render's secret environment with deployment disabled. The explicit production email flag remains off until identity and storage checks are complete. Actual email delivery remains mock-only.
+
+Generated report artifacts can use private Neon Object Storage with principal-scoped metadata. Fake-S3 restart coverage passes, but live bucket upload/download and restart recovery through the deployed app have not been verified. Do not enable production email until these checks pass.
+
+The frontend now uses the Auth0 React SDK for Universal Login, callback handling, sign-out, and in-memory access-token retrieval. The Auth0 client/API and Cloudflare Pages production variables are configured; Render OIDC settings are saved without deployment. No Auth0 client secret belongs in the browser. The configured URLs cover local development and `https://intent-mcp-chatbot.pages.dev`. Never persist access tokens in browser local storage or trust a client-supplied principal. A live user login/callback and deployed token-protected API call remain unverified.
+
 > Consolidated security reference verified against source code across Phases 1–9.
 
 ---
@@ -59,7 +71,18 @@ flowchart TD
 ## 3. Explicit Security Limitations & Non-Guarantees
 
 - **Not Completely Immune to Prompt Injection or Hallucination:** Deterministic rules, `<untrusted_retrieved_data>` delimiters, and `OutputGrounder` substantially reduce risk, but no LLM system can guarantee 100% immunity against novel semantic/multi-turn adversarial phrasing or subtle narrative inaccuracies that do not alter entity IDs or citation strings.
-- **No User Login / Per-User RBAC Yet:** Demo deployment uses server-side `get_request_execution_context` resolution (`AGENT_DEMO_PERMISSIONS` in development); public exposure requires placing an authenticated identity provider or SSO/proxy gate in front of `/api/*`.
+- **Live Auth0 Flow Not Yet Verified:** The Auth0 API/client, callback allowlists, Pages build variables and Render OIDC settings are configured, but no user authorization-code roundtrip or deployed API request has been verified. Production email stays disabled until those flows, Neon persistence and private artifact access are verified. Permission mapping is currently uniform server configuration rather than provider-group RBAC.
 - **Fragmented / Obfuscated Secrets:** `SecretScanner` catches structured patterns and `>= 10`-char configured fragments, but intentionally does not attempt to reassemble arbitrary `< 8`-char pieces split across separate JSON fields or decode Base64/hex payloads lacking credential prefixes to avoid false positives on benign data.
 - **PII Pattern Scope:** Deterministic regex masking covers US-formatted SSNs, Luhn payment cards, standard North American/international phone patterns, email addresses, and explicit salary labels — it does not perform general NER for unstructured names, non-US tax IDs, or free-form addresses.
 - **Single-Instance In-Memory Limits (No Distributed State):** Per-IP, global (`3` RPM / `100` UTC day), and `LLMService` (`12` gen RPM / `20` embed RPM) counters live strictly in process memory for a single `--workers 1` instance and reset on Render Free sleep or restart. Authoritative provider quotas must still be monitored in Google AI Studio.
+# Email API security boundary
+
+- **Email API Guardrails, Ownership & Mock-Only Boundary ([api/email.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/api/email.py), [security/oidc.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/security/oidc.py)):** All `/api/v1/email/*` endpoints enforce per-IP rate limiting (`enforce_rate_limit_only`), `GuardrailsService.screen_input()` on created/edited subjects and bodies, server-derived permissions (`email:draft`, `email:approve`, `email:send`, `reports:generate`), strict `owner_principal` scoping on drafts, versions, audit logs, and attachments, and fail-closed OIDC requirement in `production`/`staging` (no `local-demo` fallback for reports or email). Delivery remains strictly mock-only.
+
+The Email Assistant security boundary now includes principal ownership, a restricted Neon application role, and private Neon Object Storage configuration. The account has a private `email-report-artifacts` bucket and branch-scoped storage credential; Render secret variables are staged without deployment. Production email remains explicitly disabled until Auth0, deployed database and object-storage behavior are verified.
+
+Email draft, approval and send endpoints require separate server-derived permissions. Send checks the approval digest over the exact current draft contents, edits return to draft state, and all delivery is mock-only. SQLite and PostgreSQL stores persist state transitions and audit events. Draft CRUD, approval, mock delivery, sent history and audit access are owner-scoped; principal identifiers are omitted from public email responses.
+
+The agent-side email skill additionally requires `db:read` and `email:draft`. Recipient and project facts come from exact shared synthetic-data records. Report attachment creation/edit/approval/send rechecks `reports:generate`, opaque artifact access, owner, format and size. The artifact store can persist bytes and owner metadata to private S3-compatible storage; its fake-S3 restart tests pass, but the configured live bucket has not yet been exercised by the application.
+
+The frontend does not accept permission claims or principal IDs. It attaches an Auth0 token in memory; live sign-in/callback remains untested. Group/role permission mapping is also missing. Keep production email disabled until live identity, restart and ownership checks pass.

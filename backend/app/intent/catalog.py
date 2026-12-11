@@ -60,6 +60,10 @@ PARAMETER_GROUPS: dict[str, MissingParameterGroup] = {
         parameter_group="report_format_choice",
         accepted_fields=["report_format"],
     ),
+    "email_recipient": MissingParameterGroup(
+        parameter_group="email_recipient",
+        accepted_fields=["recipient_name", "recipient_email"],
+    ),
 }
 
 FIELD_TO_PARAMETER_GROUP: dict[EntityFieldName, MissingParameterGroup] = {
@@ -82,6 +86,8 @@ FIELD_TO_PARAMETER_GROUP: dict[EntityFieldName, MissingParameterGroup] = {
     "report_format": PARAMETER_GROUPS["report_format_choice"],
     "group_by": PARAMETER_GROUPS["report_specification"],
     "sort_by": PARAMETER_GROUPS["report_specification"],
+    "recipient_name": PARAMETER_GROUPS["email_recipient"],
+    "recipient_email": PARAMETER_GROUPS["email_recipient"],
 }
 
 
@@ -232,6 +238,22 @@ INTENT_CATALOG: dict[IntentName, IntentDefinition] = {
             "delayed projects, employee workload, budget utilization, or weekly activity), and in which format?"
         ),
         broad_listing_allowed=True,
+    ),
+    IntentName.DRAFT_EMAIL: IntentDefinition(
+        name=IntentName.DRAFT_EMAIL,
+        description="Create a professional email draft for a specified workplace recipient. Never send an email automatically.",
+        required_groups=(PARAMETER_GROUPS["email_recipient"],),
+        optional_fields=("recipient_name", "recipient_email", "email_subject", "email_purpose", "email_tone", "email_body", "employee_name", "employee_id", "department_name", "project_name", "project_id", "project_status"),
+        clarification_prompt_hint="Who should receive the email? Provide a recipient name or email address.",
+        broad_listing_allowed=False,
+    ),
+    IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL: IntentDefinition(
+        name=IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL,
+        description="Generate a workplace report and attach it to a new email draft.",
+        required_groups=(PARAMETER_GROUPS["email_recipient"], PARAMETER_GROUPS["report_specification"]),
+        optional_fields=("recipient_name", "recipient_email", "email_subject", "email_purpose", "email_tone", "department_name", "report_format", "project_status"),
+        clarification_prompt_hint="Specify the report scope and email recipient.",
+        broad_listing_allowed=False,
     ),
     IntentName.GENERAL_CONVERSATION: IntentDefinition(
         name=IntentName.GENERAL_CONVERSATION,

@@ -1,5 +1,11 @@
 # End-to-End Request Lifecycle & Failure Paths
 
+## Email draft and report attachment ownership
+
+The combined report/email intent uses the existing retrieval and report skills. `ReportGenerationSkill` writes to the local symlink-safe store in development or to a private S3-compatible bucket when configured. The artifact byte object and a metadata sidecar (including owner principal) use fixed opaque keys under `reports/<artifact_id>/`; download and attachment paths recheck principal ownership and content hash. The email API owner-scopes create/list/read/edit/approve/cancel/delete and mock history. Approval binds the content digest for the current draft version; send remains a separate mock-only action.
+
+In production, Auth0 Universal Login authenticates the user. The callback returns to `/auth/callback`; the Auth0 React SDK validates state and redeems the authorization code, then the application restores a same-site return path. The React API client requests a short-lived access token for the configured Auth0 custom API audience from the SDK's memory cache and sends it as a bearer token. FastAPI validates the signature against the Auth0 JWKS, the exact issuer and API audience, expiry, issued-at and subject before deriving an `issuer#sub` principal. That principal scopes email drafts, approvals, artifacts and audit events. Production email remains disabled until the Auth0 tenant/allowlists are configured and live Neon PostgreSQL/object-storage restart checks pass.
+
 This document traces the complete 17-step execution lifecycle of a user query through the React frontend, Caddy proxy, FastAPI backend, Guardrails, Intent Detection, Custom Skill-Based Agent, MCP servers, and Gemini.
 
 ---
@@ -71,8 +77,8 @@ sequenceDiagram
 13. **Synthesis framing & Gemini generation:** If retrieved data is present and unblocked, `SkillBasedAgent` wraps sanitized payloads inside `<untrusted_retrieved_data>` delimiters and calls `LLMService.generate_text()` (`temperature=0.2`).
 14. **OutputGrounder validates grounding:** Verifies all referenced IDs (`EMP-*`, `PRJ-*`, `TSK-*`, `CUST-*`, `ACT-*`) and document citations (`CHK-*`, document filenames, section/page exact combinations) trace back to retrieved records and checks honesty on partial failures.
 15. **Output guardrails inspect final output:** `validate_output()` / `sanitize_final_output()` blocks/scrubs any leaked secrets, prompt markers, or disallowed PII, recording counts in `ExecutionTrace.guardrails`.
-16. **API returns structured response:** FastAPI serializes `AgentChatResponse` (including any `generated_artifacts` metadata pointing to `/api/v1/reports/{artifact_id}/download` when `ReportGenerationSkill` produced an artifact), attaches security headers (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Request-ID`), and releases semaphore permits in `finally`.
-17. **React renders results & artifact downloads:** `chatReducer` appends the response turn; `StatusBanner`, `ClarificationCard`, `ReportArtifactCard` (authenticated Blob download via `downloadReportArtifact`), `CitationsPanel`, `GuardrailsPanel`, and `ExecutionTracePanel` render sanitized text nodes cleanly.
+16. **API returns structured response:** FastAPI serializes `AgentChatResponse` (including any `generated_artifacts` metadata pointing to `/api/v1/reports/{artifact_id}/download` and `email_draft` created by `EmailAssistantSkill`), attaches security headers (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Request-ID`), and releases semaphore permits in `finally`.
+17. **React renders results, downloads & email workflow:** `chatReducer` appends the response turn; `StatusBanner`, `ClarificationCard`, `ReportArtifactCard`, `EmailDraftCard` (authenticated Bearer Blob downloads via `requestAuthorizedBlob`, full field editing, version-bound approval, mock-only delivery, history, cancel, delete), `CitationsPanel`, `GuardrailsPanel`, and `ExecutionTracePanel` render sanitized text nodes cleanly.
 
 ---
 
@@ -88,3 +94,8 @@ sequenceDiagram
 | **Partial Multi-Skill Execution** | E.g., `database` succeeds while `document` crashes/times out → `database="success"`, `document="failed"`, `business="skipped"`, `status="partial"` with honest `OutputGrounder` enforcement. |
 | **Gemini Synthesis Failure / Grounding Violation** | `LLMError` during synthesis or fabricated citation caught by `OutputGrounder` → triggers `_build_deterministic_fallback_answer()` (`used_synthesis_fallback=True`, `status="completed"` or `"partial"`). |
 | **Overload / Timeout / Size Violations** | Body `> 32KB` (`413`), invalid/over-length query (`422`), semaphore or MCP queue full (`503` + `Retry-After: 2`), route deadline exceeded (`504`), unhandled error (`500` sanitized). Frontend displays `ErrorBanner` with retry button and `X-Request-ID`. |
+# Email API workflow
+
+The separate `/api/v1/email` endpoints create and edit process-local drafts. A caller with server-derived `email:approve` permission explicitly approves a version; a separate `email:send` permission is required to run the mock provider. Edits clear approval. Mock delivery is idempotent per draft state and reports that no real email was delivered. See [email-assistant.md](email-assistant.md) for endpoints and limitations.
+
+For the composite report/email intent, the selector orders database and document dependencies before report generation, then binds the generated artifact ID into the email skill. The email skill validates the artifact from the shared secure store before attaching its ID to the draft.

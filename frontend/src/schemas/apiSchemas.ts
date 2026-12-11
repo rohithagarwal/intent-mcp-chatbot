@@ -15,6 +15,8 @@ export const INTENT_NAMES = [
   "compare_projects_with_policy",
   "get_department_info",
   "generate_report",
+  "draft_email",
+  "generate_report_and_draft_email",
   "general_conversation",
   "ambiguous",
   "unsupported",
@@ -43,6 +45,14 @@ export const ENTITY_FIELD_NAMES = [
   "end_date",
   "group_by",
   "sort_by",
+  "recipient_name",
+  "recipient_email",
+  "email_subject",
+  "email_purpose",
+  "email_tone",
+  "email_body",
+  "draft_id",
+  "artifact_id",
 ] as const;
 
 export const EntityFieldNameSchema = z.enum(ENTITY_FIELD_NAMES);
@@ -87,6 +97,14 @@ export const IntentEntitiesSchema = z.strictObject({
   end_date: z.string().max(32).nullable().default(null),
   group_by: z.string().max(64).nullable().default(null),
   sort_by: z.string().max(64).nullable().default(null),
+  recipient_name: z.string().max(200).nullable().default(null),
+  recipient_email: z.string().max(254).nullable().default(null),
+  email_subject: z.string().max(200).nullable().default(null),
+  email_purpose: z.string().max(500).nullable().default(null),
+  email_tone: z.string().max(32).nullable().default(null),
+  email_body: z.string().max(20000).nullable().default(null),
+  draft_id: z.string().max(64).nullable().default(null),
+  artifact_id: z.string().max(64).nullable().default(null),
 });
 export type IntentEntities = z.infer<typeof IntentEntitiesSchema>;
 
@@ -271,6 +289,14 @@ export const ReportArtifactMetadataSchema = z.strictObject({
 });
 export type ReportArtifactMetadata = z.infer<typeof ReportArtifactMetadataSchema>;
 
+export const EmailDraftSchema = z.object({
+  id: z.string(), recipient: z.string(), cc: z.array(z.string()).default([]), bcc: z.array(z.string()).default([]),
+  subject: z.string(), body: z.string(), tone: z.string(), attachments: z.array(z.string()).default([]),
+  status: z.enum(["draft_created", "awaiting_approval", "approved", "sending", "sent", "failed", "cancelled"]),
+  version: z.number().int().positive(), approval_hash: z.string().nullable().optional(), created_at: z.string(), result: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+export type EmailDraft = z.infer<typeof EmailDraftSchema>;
+
 export const AgentChatResponseSchema = z.strictObject({
   answer: z.string(),
   status: AgentResponseStatusSchema,
@@ -279,6 +305,7 @@ export const AgentChatResponseSchema = z.strictObject({
   clarification_question: z.string().nullable().default(null),
   sources: z.array(z.string()).default([]),
   generated_artifacts: z.array(ReportArtifactMetadataSchema).default([]),
+  email_draft: EmailDraftSchema.nullable().default(null),
   execution_trace: ExecutionTraceSchema,
   used_synthesis_fallback: z.boolean().default(false),
   usage: LLMUsageSchema.nullable().default(null),

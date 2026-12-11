@@ -394,6 +394,7 @@ class TestFastAPIMCPLifecycle:
                 "business",
                 "database",
                 "document",
+                "email_assistant",
                 "report_generation",
             ]
 

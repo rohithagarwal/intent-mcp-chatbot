@@ -10,6 +10,8 @@ const CAPABILITY_LABELS: Record<IntentName, string> = {
   compare_projects_with_policy: "Policy Comparison",
   get_department_info: "Department Info",
   generate_report: "Report Generation",
+  draft_email: "Email Drafting",
+  generate_report_and_draft_email: "Report and Email Draft",
   general_conversation: "General Chat",
   ambiguous: "Clarification",
   unsupported: "Out of Scope",

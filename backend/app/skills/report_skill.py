@@ -69,6 +69,7 @@ class ReportGenerationSkill(BaseSkill):
             ),
         )
     }
+    _OPERATIONS[IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL] = _OPERATIONS[IntentName.GENERATE_REPORT]
 
     def __init__(
         self,
@@ -76,10 +77,12 @@ class ReportGenerationSkill(BaseSkill):
         artifact_store: SecureArtifactStore | None = None,
         dataset: WorkplaceDataset | None = None,
         pii_redactor: PIIRedactor | None = None,
+        require_authenticated_principal: bool = False,
     ) -> None:
         self._artifact_store = artifact_store or SecureArtifactStore()
         self._dataset = dataset
         self._pii_redactor = pii_redactor
+        self._require_authenticated_principal = require_authenticated_principal
 
     @property
     def artifact_store(self) -> SecureArtifactStore:
@@ -126,11 +129,20 @@ class ReportGenerationSkill(BaseSkill):
         context: ExecutionContext,
     ) -> SkillResult:
         """Validate report parameters, build analytics deterministically, and store artifact."""
-        del context
+        if self._require_authenticated_principal and (not context.authenticated or not context.principal_id):
+            raise SkillExecutionError(
+                "Authenticated principal is required for production report generation."
+            )
+
         try:
             validated = ReportSkillInput.model_validate(skill_input)
         except ValidationError as exc:
             raise SkillExecutionError("Invalid report generation parameters.") from exc
+
+        if self._require_authenticated_principal and (not context.authenticated or not context.principal_id):
+            raise SkillExecutionError(
+                "Authenticated principal is required for production report generation."
+            )
 
         try:
             fmt = validate_and_resolve_format(validated.report_format)
@@ -161,6 +173,7 @@ class ReportGenerationSkill(BaseSkill):
                 report_format=fmt,
                 record_count=len(bundle.rows),
                 payload=raw_bytes,
+                owner_principal=context.principal_id or "local-demo",
             )
         except (ReportGenerationError, ReportFormatError, ArtifactStorageError) as exc:
             raise SkillExecutionError(str(exc)) from exc
@@ -170,6 +183,7 @@ class ReportGenerationSkill(BaseSkill):
         output = ReportSkillOutput(
             operation="generate_report",
             artifact=artifact,
+            artifact_id=artifact.artifact_id,
             summary_metrics=bundle.summary_metrics,
             sources=bundle.citations,
             is_synthetic=True,

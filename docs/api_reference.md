@@ -17,7 +17,7 @@ This document specifies all HTTP endpoints exposed by the FastAPI backend ([main
 - In controlled local demonstration mode (`APP_ENV=development`), `resolve_demo_execution_context` grants `AGENT_DEMO_PERMISSIONS` (default: `["db:read", "documents:read", "business:execute", "reports:generate"]`). In non-development environments, it grants `AGENT_GRANTED_PERMISSIONS`.
 - Client headers and JSON payloads **cannot** supply or elevate permissions (`AgentChatRequest` enforces `extra="forbid"`).
 - `POST /api/v1/intent/detect` uses `get_intent_execution_context` with empty permissions (`frozenset()`).
-- Future enterprise identity middleware can register an async or sync `ExecutionContextResolver` on `app.state.execution_context_resolver`.
+- In production, email APIs use the verified Auth0 bearer token to derive a principal. The React client obtains an access token for the configured API audience; callers must send it using `Authorization: Bearer <token>`. Draft ownership is derived from verified `iss` and `sub` claims, never request JSON.
 
 ---
 
@@ -163,3 +163,6 @@ Mounted **only** when `APP_ENV == "development"` to test plain or structured Gem
 | `502 Bad Gateway` | `LLMAuthenticationError`, `LLMMalformedResponseError`, or `LLMProviderError` | Non-secret upstream error summary |
 | `503 Service Unavailable` | Route concurrency saturation, MCP queue backpressure, or uninitialized service | `Retry-After: 2` on concurrency/MCP saturation |
 | `504 Gateway Timeout` | `AGENT_REQUEST_TIMEOUT_SECONDS` (`120s`), `INTENT_REQUEST_TIMEOUT_SECONDS` (`45s`), or `LLMTimeoutError` | `"Agent request exceeded the maximum allowed execution time."` (or intent/LLM equivalent) |
+# Email API
+
+See [email-assistant.md](email-assistant.md) for the `/api/v1/email` draft, approval, send, cancel, and history endpoints. These are mock-provider endpoints and are not chat intent actions.

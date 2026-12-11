@@ -25,27 +25,53 @@ export function resolveStrictBackendOrigin(rawApiBaseUrl: string): string | null
   return parsed.origin;
 }
 
+export function resolveStrictAuth0Origin(rawAuth0Domain: string): string | null {
+  const trimmed = rawAuth0Domain.trim();
+  if (!trimmed) return null;
+  const candidate = /^https:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error(`Invalid VITE_AUTH0_DOMAIN "${trimmed}": expected a host name or HTTPS URL.`);
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+    throw new Error("VITE_AUTH0_DOMAIN must be an HTTPS origin without a path, credentials, query, or fragment.");
+  }
+  return parsed.origin;
+}
+
 export function buildCloudflareHeadersFile(
   rawApiBaseUrl = "",
   rawTurnstileSiteKey = "",
+  rawAuth0Domain = "",
 ): string {
   const backendOrigin = resolveStrictBackendOrigin(rawApiBaseUrl);
+  const auth0Origin = resolveStrictAuth0Origin(rawAuth0Domain);
   const turnstileEnabled = rawTurnstileSiteKey.trim().length > 0;
   const turnstileOrigin = "https://challenges.cloudflare.com";
 
   const scriptSrc = turnstileEnabled ? `'self' ${turnstileOrigin}` : "'self'";
-  const frameSrc = turnstileEnabled ? turnstileOrigin : "'none'";
+  const frameSources: string[] = [];
+  if (turnstileEnabled) frameSources.push(turnstileOrigin);
+  if (auth0Origin && !frameSources.includes(auth0Origin)) frameSources.push(auth0Origin);
+  const frameSrc = frameSources.length > 0 ? frameSources.join(" ") : "'none'";
   const connectSources = ["'self'"];
   if (backendOrigin && backendOrigin !== "null") {
     connectSources.push(backendOrigin);
+  }
+  if (auth0Origin && !connectSources.includes(auth0Origin)) {
+    connectSources.push(auth0Origin);
   }
   if (turnstileEnabled) {
     connectSources.push(turnstileOrigin);
   }
 
+  const workerSrc = auth0Origin ? "'self' blob:" : "'self'";
   const csp = [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
+    `worker-src ${workerSrc}`,
     "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",

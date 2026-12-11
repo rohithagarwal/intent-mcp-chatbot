@@ -7,6 +7,7 @@ import { ExecutionTracePanel } from "./ExecutionTracePanel";
 import { GuardrailsPanel } from "./GuardrailsPanel";
 import { MarkdownContent } from "./MarkdownContent";
 import { ReportArtifactCard } from "./ReportArtifactCard";
+import { EmailDraftCard } from "./EmailDraftCard";
 import { StatusBanner } from "./StatusBanner";
 
 export interface MessageBubbleProps {
@@ -89,6 +90,7 @@ export function MessageBubble({
         />
 
         <ReportArtifactCard artifacts={response.generated_artifacts} />
+        {response.email_draft ? <EmailDraftCard initialDraft={response.email_draft} /> : null}
 
         <CitationsPanel sources={response.sources} status={response.status} />
 

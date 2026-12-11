@@ -133,6 +133,7 @@ def test_registry_register_unregister_enable_disable_and_unknown_config() -> Non
         "business",
         "database",
         "document",
+        "email_assistant",
         "report_generation",
     ]
 
@@ -763,7 +764,7 @@ def test_safe_unregister_normal_forced_cascade_and_disabled_dependents() -> None
     # 1. Forced unregister cascades disable to 'business' and 'report_generation' so no enabled skill is left broken
     reg_forced = build_default_skill_registry()
     cascaded = reg_forced.unregister("database", force=True)
-    assert cascaded == ("business", "report_generation")
+    assert cascaded == ("business", "report_generation", "email_assistant")
     assert not reg_forced.has_skill("database")
     assert not reg_forced.is_enabled("business")
     assert not reg_forced.is_enabled("report_generation")

@@ -2,6 +2,24 @@
 
 This document describes the verified runtime architecture of the **Intent-Based AI Chatbot with MCP** across Phases 1–9.
 
+The mock Email Assistant participates in the existing intent/skill execution graph. See [email-assistant.md](email-assistant.md) for workflow details and current limitations.
+
+Update: `draft_email` is now registered in the existing intent catalog and routed to `EmailAssistantSkill` by the standard selector/executor. Recipient and project context is resolved from the shared synthetic `WorkplaceDataset`; see [email-assistant.md](email-assistant.md) for exact supported relations and current limits.
+
+The combined report-and-email intent uses the same metadata-driven DAG: database/document skills feed the existing `ReportGenerationSkill`, whose opaque artifact ID is bound to `EmailAssistantSkill`. No parallel report generator or filesystem-path handoff was added.
+
+The orchestrator includes the email draft result in the existing `AgentChatResponse`; React renders it in the chat timeline and operates through `/api/v1/email`.
+
+## Email Persistence and Identity (Current Production Setup)
+
+Local development uses the SQLite email store. Production can use a separate `EMAIL_DATABASE_URL` PostgreSQL connection that targets the dedicated `email_assistant` schema; the MCP database connection remains read-only. The production branch has an additive schema for drafts, immutable versions, approvals, mock deliveries and audit events. Its restricted `email_app_role` can use and mutate only objects in that schema and cannot create schemas or tables. Reports can use a separate branch-scoped credential and private Neon Object Storage bucket; bytes and owner metadata are stored privately.
+
+The shared `ExecutionContext` now carries a verified principal and authentication state. When Auth0 OIDC settings are present, the API validates JWT signature against cached JWKS and verifies issuer, audience, expiry, issued-at and subject. Email CRUD, approval, mock delivery, history, report artifact reads and downloads use principal ownership. The React frontend uses Auth0 Universal Login, callback and logout handling and retrieves audience-bound bearer tokens through the SDK's in-memory cache.
+
+Production email is guarded by the explicit `EMAIL_PRODUCTION_ENABLED` flag and requires PostgreSQL, private artifact storage and complete OIDC configuration. The Auth0 API/client and Cloudflare Pages production build variables are configured, and Render OIDC settings are saved without deployment. Those settings become active only after a future deployment. Keep production email disabled until the deployed identity, database and artifact flows are verified.
+
+Email lifecycle state currently uses an additive SQLite schema managed by `EmailAssistantService`; the existing Neon MCP server is read-only and is not used for these writes.
+
 ---
 
 ## 1. High-Level System Architecture
@@ -84,7 +102,7 @@ flowchart TD
     RepStep --> ArtifactStore["SecureArtifactStore -> generated_artifacts"]
 ```
 
-- **Skill Registry ([registry.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/skills/registry.py)):** Registers 5 built-in skills (`database`, `document`, `api`, `business`, `report_generation`), validates `BaseSkill` contracts, input/output schema field compatibility (`_validate_binding_compatibility`), and dependency acyclicity at startup via `validate_all()`. Captures an immutable `SkillRegistrySnapshot` wrapped in `ReadOnlySkillView` per request.
+- **Skill Registry ([registry.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/skills/registry.py)):** Registers 6 built-in skills (`database`, `document`, `api`, `business`, `report_generation`, `email_assistant`), validates `BaseSkill` contracts, input/output schema field compatibility (`_validate_binding_compatibility`), and dependency acyclicity at startup via `validate_all()`. Captures an immutable `SkillRegistrySnapshot` wrapped in `ReadOnlySkillView` per request.
 - **Skill Selection ([selector.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/agent/selector.py)):** Discovers enabled skills sorted by `(priority, name)`. Both `BusinessSkill` (`priority=50`) and `ReportGenerationSkill` (`priority=40`, `required_permissions=("reports:generate",)`) declare `depends_on_skills=("database", "document")` and declarative `InputBinding` mappings rather than hardcoding agent logic.
 - **Skill Execution ([executor.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/agent/executor.py)):** Validates plan topology (`validate_and_order_execution_plan`), checks `skill.required_permissions <= context.granted_permissions`, binds task-local `ExecutionContext` via `ContextVar` around `skill.execute()`, skips steps whose upstream dependencies failed/denied/blocked, and records latency and status (`success`, `failed`, `denied`, `skipped`, `blocked`).
 - **Deterministic Multi-Format Report Engine ([backend/app/reports/](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/)):** `ReportGenerationSkill` reads normalized, PII-screened synthetic workplace records via `build_report_bundle()` ([builder.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/builder.py)), renders any of 7 formats (`pdf`, `xlsx`, `docx`, `pptx`, `csv`, `json`, `md`) via [formatters.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/formatters.py), validates file bytes, and persists artifacts under opaque `rep_*` IDs + SHA-256 digests in `SecureArtifactStore` ([storage.py](file:///C:/Users/rohit/OneDrive/Desktop/intent-mcp-chatbot/backend/app/reports/storage.py)). See [`docs/report-generation.md`](report-generation.md).

@@ -20,6 +20,8 @@ from app.llm.exceptions import (
 )
 from app.services.llm_service import LLMService
 from app.skills.schemas import ExecutionContext
+from app.security.demo_session import resolve_demo_session_execution_context
+from app.security.oidc import oidc_is_configured, resolve_oidc_execution_context
 from app.utils.logging import get_request_id, sanitize_log_text
 
 
@@ -58,6 +60,19 @@ async def get_request_execution_context(
         if not isinstance(resolved, ExecutionContext):
             raise RuntimeError("Custom execution_context_resolver must return ExecutionContext.")
         return resolved
+    if settings.demo_session_enabled:
+        return resolve_demo_session_execution_context(request, settings)
+    if oidc_is_configured(settings):
+        return await resolve_oidc_execution_context(request, settings)
+    if settings.app_env in {"production", "staging"}:
+        # Preserve existing server-configured permissions for non-email skills.
+        # Email operations separately require an authenticated principal and are
+        # disabled in production unless both OIDC and durable PostgreSQL are set.
+        return ExecutionContext(
+            request_id=get_request_id() or str(uuid.uuid4()),
+            granted_permissions=settings.resolve_agent_permissions(),
+            authenticated=False,
+        )
     return resolve_demo_execution_context(request, settings)
 
 

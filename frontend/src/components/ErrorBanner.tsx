@@ -10,6 +10,7 @@ export interface ErrorBannerProps {
 
 const ERROR_TITLES: Record<AssistantErrorTurn["code"], string> = {
   VALIDATION_ERROR: "Invalid Query (HTTP 422)",
+  UNAUTHORIZED: "Authentication Required (HTTP 401)",
   FORBIDDEN: "Verification Required (HTTP 403)",
   RATE_LIMITED: "Rate Limit Exceeded (HTTP 429)",
   TIMEOUT: "Gateway Timeout (HTTP 504)",

@@ -75,6 +75,7 @@ class DatabaseSkill(BaseSkill):
             },
         ),
     }
+    _OPERATIONS[IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL] = _OPERATIONS[IntentName.GENERATE_REPORT]
 
     def __init__(self, provider: DatabaseDataProvider) -> None:
         self._provider = provider
