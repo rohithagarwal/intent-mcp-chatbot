@@ -3,20 +3,39 @@ import { MessageBubble } from "./MessageBubble";
 
 const STARTER_QUERIES = [
   {
-    title: "Project portfolio",
-    prompt: "Show all active projects",
+    title: "Ask the Workplace Assistant",
+    prompt: "Show all active projects and their owners",
+    action: "query" as const,
   },
   {
-    title: "Policy lookup",
-    prompt: "Search leave policy documents",
+    title: "Draft an Email",
+    prompt: "Draft an email to Rohit Sharma about the delayed NextGen Gateway v2 project",
+    action: "query" as const,
   },
   {
-    title: "Department directory",
-    prompt: "Show engineering department details",
+    title: "Generate a Report",
+    prompt: "Generate a PDF report of delayed projects",
+    action: "query" as const,
   },
   {
-    title: "Compliance check",
-    prompt: "Compare active projects with allocation policy",
+    title: "Generate Report + Draft Email",
+    prompt: "Generate a PDF report of delayed projects and draft an email to the AI Engineering department head summarizing the delays.",
+    action: "query" as const,
+  },
+  {
+    title: "View and Edit Email Drafts",
+    prompt: "Open saved email drafts, version history, approvals, and mock delivery",
+    action: "drafts" as const,
+  },
+  {
+    title: "Explore Project Performance",
+    prompt: "Compare active projects with the project allocation policy",
+    action: "query" as const,
+  },
+  {
+    title: "Check Delayed Projects",
+    prompt: "Show all delayed projects and their deadlines",
+    action: "query" as const,
   },
 ] as const;
 
@@ -27,6 +46,7 @@ export interface ChatTimelineProps {
     activeRequestId: string | null;
   };
   onStarterSelect: (query: string) => void;
+  onOpenDrafts?: () => void;
   onStopWaiting: () => void;
   onRetryQuery: (query: string) => void;
   onPrefillDraft: (query: string) => void;
@@ -36,6 +56,7 @@ export function ChatTimeline({
   turns,
   inFlight,
   onStarterSelect,
+  onOpenDrafts,
   onStopWaiting,
   onRetryQuery,
   onPrefillDraft,
@@ -44,19 +65,26 @@ export function ChatTimeline({
     <div className="chat-timeline" role="log" aria-label="Conversation transcript">
       {turns.length === 0 ? (
         <section className="chat-empty-state" aria-label="Welcome">
-          <h2 className="chat-empty-title">Ask a question to start</h2>
+          <h2 className="chat-empty-title">AI Workplace Assistant</h2>
           <p className="chat-empty-copy">
-            Look up employees, projects, tasks, or policy documents. Each
-            question is answered independently from verified workspace sources.
+            Public Demo · Synthetic Workplace Data. Ask questions about employees,
+            projects, and policies, generate downloadable PDF/Excel reports, or
+            draft grounded emails with human approval and simulated delivery — no login required.
           </p>
           <div className="starter-grid">
             {STARTER_QUERIES.map((item) => (
               <button
-                key={item.prompt}
+                key={item.title}
                 type="button"
                 className="starter-chip"
                 disabled={inFlight.active}
-                onClick={() => onStarterSelect(item.prompt)}
+                onClick={() => {
+                  if (item.action === "drafts" && onOpenDrafts) {
+                    onOpenDrafts();
+                    return;
+                  }
+                  onStarterSelect(item.prompt);
+                }}
               >
                 <span className="starter-chip-title">{item.title}</span>
                 <span className="starter-chip-prompt">{item.prompt}</span>

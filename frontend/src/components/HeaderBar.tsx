@@ -7,7 +7,10 @@ export interface HeaderBarProps {
   isRequestInFlight: boolean;
   capabilitiesOpen: boolean;
   capabilitiesCount: number;
+  draftsOpen?: boolean;
+  draftsCount?: number;
   onToggleCapabilities: () => void;
+  onToggleDrafts?: () => void;
   onRefresh: () => void;
   onClearSession: () => void;
   auth?: AuthSessionControls;
@@ -19,7 +22,10 @@ export function HeaderBar({
   isRequestInFlight,
   capabilitiesOpen,
   capabilitiesCount,
+  draftsOpen = false,
+  draftsCount = 0,
   onToggleCapabilities,
+  onToggleDrafts,
   onRefresh,
   onClearSession,
   auth,
@@ -45,6 +51,9 @@ export function HeaderBar({
           </span>
           <h1 className="header-title">{appTitle}</h1>
         </div>
+        <span className="pill pill--neutral" title="Public demonstration using synthetic workplace data">
+          Public Demo · Synthetic Workplace Data
+        </span>
         {health.status === "error" && health.errorMessage ? (
           <p className="header-subtitle header-subtitle--warn">
             {health.errorMessage}
@@ -62,6 +71,17 @@ export function HeaderBar({
           <span className={`health-dot ${healthToneClass}`} aria-hidden="true" />
           <span>{healthLabel}</span>
         </span>
+
+        {onToggleDrafts ? (
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            aria-expanded={draftsOpen}
+            onClick={onToggleDrafts}
+          >
+            Email Drafts{draftsCount > 0 ? ` (${draftsCount})` : ""}
+          </button>
+        ) : null}
 
         <button
           type="button"
@@ -92,8 +112,15 @@ export function HeaderBar({
         {auth ? (
           <div className="auth-user-actions">
             {auth.userName ? <span className="auth-user-name">{auth.userName}</span> : null}
-            <button type="button" className="btn btn--sm btn--ghost" onClick={auth.logout}>
-              Sign out
+            <button
+              type="button"
+              className="btn btn--sm btn--ghost"
+              onClick={() => {
+                void auth.logout();
+                onClearSession();
+              }}
+            >
+              Reset Demo Session
             </button>
           </div>
         ) : null}

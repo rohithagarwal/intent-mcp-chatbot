@@ -1,151 +1,219 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Auth0Provider, useAuth0 } from "@auth0/auth0-react";
-import { configureAccessTokenProvider } from "../api/client";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ApiClientError, configureAccessTokenProvider, resolveApiBaseUrl } from "../api/client";
+import { createDemoSession, inspectDemoSession, resetDemoSession } from "../api/sessionApi";
+
+const STORAGE_KEY = "intent_mcp_demo_session_v1";
+
+interface StoredDemoSession {
+  session_id: string;
+  token: string;
+  expires_at: string;
+}
 
 export interface AuthSessionControls {
   isAuthenticated: true;
+  mode: "public_demo" | "local_demo";
+  sessionId?: string;
   userName?: string;
-  logout: () => void;
+  logout: () => Promise<void> | void;
 }
 
-interface Auth0Config {
-  domain: string;
-  clientId: string;
-  audience: string;
-}
-
-function readAuth0Config(): Auth0Config | null {
-  const domain = import.meta.env.VITE_AUTH0_DOMAIN?.trim();
-  const clientId = import.meta.env.VITE_AUTH0_CLIENT_ID?.trim();
-  const audience = import.meta.env.VITE_AUTH0_AUDIENCE?.trim();
-  if (!domain && !clientId && !audience) return null;
-  if (!domain || !clientId || !audience) {
-    throw new Error("Auth0 requires VITE_AUTH0_DOMAIN, VITE_AUTH0_CLIENT_ID, and VITE_AUTH0_AUDIENCE.");
-  }
-  return { domain, clientId, audience };
-}
-
-function normalizeDomain(domain: string): string {
-  return domain.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-}
-
-function onRedirectCallback(appState?: { returnTo?: string }): void {
-  const requestedPath = appState?.returnTo ?? "/";
-  const returnTo = requestedPath.startsWith("/") && !requestedPath.startsWith("//")
-    ? requestedPath
-    : "/";
-  window.history.replaceState({}, document.title, returnTo);
-  window.dispatchEvent(new PopStateEvent("popstate"));
-}
-
-export function Auth0Boundary({ children }: { children: (auth: AuthSessionControls | null) => ReactNode }) {
-  let config: Auth0Config | null;
+function readStoredSession(): StoredDemoSession | null {
   try {
-    config = readAuth0Config();
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredDemoSession>;
+    if (!parsed.token || !parsed.session_id || !parsed.expires_at) return null;
+    const expiresMs = Date.parse(parsed.expires_at);
+    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now() + 30_000) {
+      window.sessionStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
+    return {
+      session_id: parsed.session_id,
+      token: parsed.token,
+      expires_at: parsed.expires_at,
+    };
   } catch {
-    return <AuthStatus message="Auth0 is partially configured. Sign-in is unavailable until the application settings are complete." />;
+    return null;
   }
-  if (!config) return <>{children(null)}</>;
-
-  return (
-    <Auth0Provider
-      domain={normalizeDomain(config.domain)}
-      clientId={config.clientId}
-      authorizationParams={{
-        redirect_uri: `${window.location.origin}/auth/callback`,
-        audience: config.audience,
-        scope: "openid profile email",
-      }}
-      cacheLocation="memory"
-      useRefreshTokens
-      onRedirectCallback={onRedirectCallback}
-    >
-      <AuthenticatedContent config={config}>{children}</AuthenticatedContent>
-    </Auth0Provider>
-  );
 }
 
-function AuthenticatedContent({
-  config,
+function writeStoredSession(session: StoredDemoSession | null): void {
+  try {
+    if (!session) {
+      window.sessionStorage.removeItem(STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions; token stays in memory.
+  }
+}
+
+/**
+ * Automatically establishes a short-lived, server-signed anonymous demo session
+ * without requiring login, signup, or user credentials.
+ *
+ * Security trade-off: the opaque, restricted-permission demo token is stored in
+ * tab-scoped `sessionStorage` so page reloads preserve the active demo workspace
+ * while closing the tab clears it.
+ */
+export function Auth0Boundary({
   children,
 }: {
-  config: Auth0Config;
   children: (auth: AuthSessionControls | null) => ReactNode;
 }) {
-  const {
-    isLoading,
-    isAuthenticated,
-    error,
-    user,
-    loginWithRedirect,
-    logout,
-    getAccessTokenSilently,
-  } = useAuth0();
-  const [tokenReaderReady, setTokenReaderReady] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [demoModeEnabled, setDemoModeEnabled] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+  const tokenRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (!isAuthenticated) {
+  const applySession = useCallback((session: StoredDemoSession | null) => {
+    tokenRef.current = session?.token ?? null;
+    setSessionId(session?.session_id ?? null);
+    writeStoredSession(session);
+    if (session?.token) {
+      configureAccessTokenProvider(async () => tokenRef.current);
+    } else {
       configureAccessTokenProvider(null);
-      setTokenReaderReady(false);
+    }
+  }, []);
+
+  const initializeSession = useCallback(async () => {
+    setInitError(null);
+    const apiBaseUrl = resolveApiBaseUrl();
+    if (!apiBaseUrl && import.meta.env.MODE === "test") {
+      applySession(null);
+      setDemoModeEnabled(false);
+      setReady(true);
       return;
     }
-    configureAccessTokenProvider(async () => await getAccessTokenSilently({
-      authorizationParams: { audience: config.audience },
-    }) ?? null);
-    setTokenReaderReady(true);
-    return () => configureAccessTokenProvider(null);
-  }, [config.audience, getAccessTokenSilently, isAuthenticated]);
 
-  if (isLoading || (isAuthenticated && !tokenReaderReady)) {
-    return <AuthStatus message="Checking your secure session…" />;
-  }
-  if (error && isAuthenticated) {
-    return <AuthStatus message="Sign-in could not be completed. Please try again." />;
-  }
-  if (!isAuthenticated) {
+    const stored = readStoredSession();
+    if (stored) {
+      applySession(stored);
+      try {
+        const verified = await inspectDemoSession();
+        setDemoModeEnabled(true);
+        setSessionId(verified.data.session_id);
+        setReady(true);
+        return;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.httpStatus === 404) {
+          applySession(null);
+          setDemoModeEnabled(false);
+          setReady(true);
+          return;
+        }
+        applySession(null);
+      }
+    }
+
+    try {
+      const created = await createDemoSession();
+      if (created.data.token) {
+        applySession({
+          session_id: created.data.session_id,
+          token: created.data.token,
+          expires_at: created.data.expires_at,
+        });
+        setDemoModeEnabled(true);
+        setReady(true);
+        return;
+      }
+    } catch (err) {
+      if (err instanceof ApiClientError && err.httpStatus === 404) {
+        applySession(null);
+        setDemoModeEnabled(false);
+        setReady(true);
+        return;
+      }
+      setInitError(
+        err instanceof Error
+          ? err.message
+          : "Unable to initialize anonymous demo session.",
+      );
+    }
+
+    setReady(true);
+  }, [applySession]);
+
+  useEffect(() => {
+    void initializeSession();
+    return () => configureAccessTokenProvider(null);
+  }, [initializeSession]);
+
+  const handleResetSession = useCallback(async () => {
+    try {
+      const fresh = await resetDemoSession();
+      if (fresh.data.token) {
+        applySession({
+          session_id: fresh.data.session_id,
+          token: fresh.data.token,
+          expires_at: fresh.data.expires_at,
+        });
+        setDemoModeEnabled(true);
+        setInitError(null);
+        return;
+      }
+    } catch {
+      // Fallback: clear local state and re-initialize.
+    }
+    applySession(null);
+    await initializeSession();
+  }, [applySession, initializeSession]);
+
+  if (!ready) {
     return (
-      <main className="auth-screen">
-        <section className="auth-card" aria-labelledby="auth-title">
-          <p className="auth-eyebrow">Secure workspace</p>
-          <h1 id="auth-title">Sign in to continue</h1>
-          <p>Your account is used to protect email drafts, approvals, reports, and audit history.</p>
-          {error || loginError ? <p className="auth-error" role="alert">{loginError ?? error?.message}</p> : null}
+      <main className="auth-gate" aria-live="polite">
+        <section className="auth-card">
+          <p className="auth-kicker">Public Demo · Synthetic Workplace Data</p>
+          <h1>Starting workspace</h1>
+          <p>Preparing an isolated anonymous demo session…</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (initError && !sessionId) {
+    return (
+      <main className="auth-gate" aria-live="polite">
+        <section className="auth-card">
+          <p className="auth-kicker">Public Demo · Synthetic Workplace Data</p>
+          <h1>Workspace temporarily unavailable</h1>
+          <p className="auth-error" role="alert">
+            {initError}
+          </p>
           <button
-            className="btn btn--primary"
             type="button"
+            className="btn btn--primary"
             onClick={() => {
-              setLoginError(null);
-              void loginWithRedirect({ appState: { returnTo: `${window.location.pathname}${window.location.search}${window.location.hash}` } })
-                .catch(() => setLoginError("Auth0 sign-in could not be started. Please try again."));
+              setReady(false);
+              void initializeSession();
             }}
           >
-            Sign in with Auth0
+            Retry connection
           </button>
         </section>
       </main>
     );
   }
 
-  return children({
-    isAuthenticated: true,
-    userName: typeof user?.name === "string" ? user.name : undefined,
-    logout: () => {
-      const configured = import.meta.env.VITE_AUTH0_LOGOUT_URI?.trim();
-      let returnTo = window.location.origin;
-      if (configured) {
-        try {
-          const candidate = new URL(configured, window.location.origin);
-          if (candidate.origin === window.location.origin) returnTo = candidate.toString();
-        } catch {
-          returnTo = window.location.origin;
-        }
-      }
-      void logout({ logoutParams: { returnTo } });
-    },
-  });
-}
+  if (!demoModeEnabled || !sessionId) {
+    return <>{children(null)}</>;
+  }
 
-function AuthStatus({ message }: { message: string }) {
-  return <main className="auth-screen"><p role="status">{message}</p></main>;
+  return (
+    <>
+      {children({
+        isAuthenticated: true,
+        mode: "public_demo",
+        sessionId,
+        userName: `Demo ${sessionId.slice(-6)}`,
+        logout: handleResetSession,
+      })}
+    </>
+  );
 }

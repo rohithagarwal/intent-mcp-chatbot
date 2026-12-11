@@ -18,6 +18,55 @@ _UNRESOLVED_DEPT_REF_RE = re.compile(
     re.IGNORECASE,
 )
 
+_KNOWN_DEPARTMENTS: tuple[str, ...] = (
+    "AI Engineering",
+    "Platform Engineering",
+    "Enterprise Operations",
+    "Cloud Infrastructure",
+    "Security & Compliance",
+    "Data Engineering",
+    "Product Management",
+    "Quality Assurance",
+    "Developer Experience",
+    "Customer Solutions",
+)
+_DEPT_HEAD_PREFIX_RE = re.compile(
+    r"\b(?:the\s+)?([A-Za-z][A-Za-z &]{1,40}?)\s+(?:department\s+head|dept\s+head)\b",
+    re.IGNORECASE,
+)
+
+
+def _infer_department_for_head_recipient(
+    normalized_query: str,
+    intent: IntentName,
+    entities: IntentEntities,
+) -> tuple[IntentEntities, bool]:
+    """Populate department_name when a department-head recipient names the department."""
+    if intent not in {IntentName.DRAFT_EMAIL, IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL}:
+        return entities, False
+    if entities.department_name is not None:
+        return entities, False
+
+    rec_name = (entities.recipient_name or "").strip()
+    rec_lower = rec_name.casefold()
+    query_lower = normalized_query.casefold()
+    mentions_head = (
+        "department head" in rec_lower
+        or "head of" in rec_lower
+        or "dept head" in rec_lower
+        or "department head" in query_lower
+        or "head of" in query_lower
+    )
+    if not mentions_head:
+        return entities, False
+
+    for dept in _KNOWN_DEPARTMENTS:
+        dept_lower = dept.casefold()
+        if dept_lower in rec_lower or dept_lower in query_lower:
+            return entities.model_copy(update={"department_name": dept}), True
+
+    return entities, False
+
 
 def validate_and_normalize_query(raw_query: str, *, max_length: int = 4000) -> str:
     """Validate query length and normalize whitespace before calling the LLM."""
@@ -74,7 +123,11 @@ def validate_intent_output(
 ) -> IntentDetectionResult:
     """Enforce INTENT_CATALOG invariants and resolve contradictory model outputs."""
     definition = INTENT_CATALOG[llm_output.intent]
-    entities = llm_output.entities
+    entities, inferred_head_dept = _infer_department_for_head_recipient(
+        normalized_query,
+        llm_output.intent,
+        llm_output.entities,
+    )
     is_low_confidence = llm_output.confidence < min_confidence
     classification_summary = _ensure_safe_summary(llm_output)
 
@@ -148,6 +201,8 @@ def validate_intent_output(
 
     if llm_output.intent == IntentName.AMBIGUOUS:
         requires_clarification = True
+    elif inferred_head_dept and not missing_groups:
+        requires_clarification = False
     else:
         requires_clarification = bool(missing_groups) or llm_output.requires_clarification
 

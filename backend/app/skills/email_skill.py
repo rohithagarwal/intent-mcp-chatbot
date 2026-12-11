@@ -153,7 +153,19 @@ class EmailAssistantSkill(BaseSkill):
                 raise SkillExecutionError("Verified workplace information is unavailable; refusing to create an ungrounded draft.")
 
             rec_clean = (values.recipient_name or "").strip().casefold()
-            is_head = rec_clean in _HEAD_TOKENS or ("department head" in rec_clean) or ("head of department" in rec_clean)
+            is_head = (
+                rec_clean in _HEAD_TOKENS
+                or "department head" in rec_clean
+                or "head of department" in rec_clean
+                or "head of " in rec_clean
+                or "dept head" in rec_clean
+                or (
+                    not rec_clean
+                    and not values.recipient_email
+                    and not values.employee_id
+                    and bool(values.department_name)
+                )
+            )
             try:
                 recipient = self.recipient_resolver.resolve(
                     recipient_name=None if is_head else values.recipient_name,

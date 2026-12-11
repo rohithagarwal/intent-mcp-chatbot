@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
+    demo_session_enabled: bool = False
+    demo_session_secret: SecretStr | None = None
+    demo_session_ttl_seconds: int = Field(default=7200, ge=300, le=86400)
 
     # Phase 5: Neon PostgreSQL & MCP Server Settings
     mcp_enabled: bool = Field(default=False)
@@ -188,6 +191,7 @@ class Settings(BaseSettings):
         "aws_secret_access_key",
         "turnstile_secret_key",
         "readiness_diagnostic_token",
+        "demo_session_secret",
         mode="before",
     )
     @classmethod
@@ -213,13 +217,15 @@ class Settings(BaseSettings):
                 raise ValueError("OIDC_JWKS_URL must be an absolute HTTP(S) URL.")
             if self.app_env == "production" and (issuer_url.scheme != "https" or jwks_url.scheme != "https"):
                 raise ValueError("Production OIDC issuer and JWKS URLs must use HTTPS.")
+        if self.demo_session_enabled and self.app_env == "production" and self.demo_session_secret is None:
+            raise ValueError("DEMO_SESSION_SECRET is required when DEMO_SESSION_ENABLED=true in production.")
         if self.email_production_enabled:
             if self.app_env != "production":
                 raise ValueError("EMAIL_PRODUCTION_ENABLED may only be enabled in production.")
             if self.email_database_url is None:
                 raise ValueError("EMAIL_DATABASE_URL is required to enable production email operations.")
-            if not all(oidc_fields):
-                raise ValueError("OIDC issuer, audience, and JWKS URL are required to enable production email operations.")
+            if not all(oidc_fields) and not self.demo_session_enabled:
+                raise ValueError("OIDC or DEMO_SESSION_ENABLED=true is required to enable production email operations.")
             if not all((self.email_artifact_bucket, self.aws_access_key_id, self.aws_secret_access_key, self.aws_endpoint_url_s3, self.aws_region)):
                 raise ValueError("Private durable report artifact storage must be configured before enabling production email operations.")
         return self

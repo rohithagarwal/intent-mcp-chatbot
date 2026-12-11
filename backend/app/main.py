@@ -28,6 +28,7 @@ from app.api.intent import router as intent_router
 from app.api.llm import router as llm_router
 from app.api.reports import router as reports_router
 from app.api.email import router as email_router
+from app.api.session import router as session_router
 from app.config import Settings, get_settings
 from app.guardrails.pii import PIIRedactor
 from app.guardrails.service import create_guardrails_service
@@ -242,7 +243,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.email_assistant = None
     else:
         email_db = settings.email_database_path or str(Path(__file__).resolve().parents[1] / "data" / "email_assistant.sqlite3")
-        email_db_url = settings.email_database_url.get_secret_value() if settings.email_database_url and settings.email_production_enabled else None
+        email_db_url = settings.email_database_url.get_secret_value() if settings.email_database_url else None
         app.state.email_assistant = EmailAssistantService(email_db, database_url=email_db_url)
     app.state.email_operations_enabled = (
         settings.app_env != "production" or settings.email_production_enabled
@@ -510,7 +511,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Turnstile-Token"],
         expose_headers=["X-Request-ID", "Content-Disposition", "X-Artifact-SHA256"],
         max_age=600,
@@ -529,6 +530,7 @@ def create_app(
     application.include_router(agent_router)
     application.include_router(reports_router)
     application.include_router(email_router)
+    application.include_router(session_router)
     if resolved_settings.app_env == "development":
         application.include_router(llm_router)
     return application
