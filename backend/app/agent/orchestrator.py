@@ -27,6 +27,7 @@ from app.guardrails.schemas import (
 from app.guardrails.service import GuardrailsService
 from app.intent.detector import IntentDetectionExecution
 from app.intent.schemas import IntentDetectionResult, IntentEntities, IntentName
+from app.intent.validator import _extract_explicit_email
 from app.llm.exceptions import LLMError
 from app.llm.schemas import LLMMessage, LLMUsage
 from app.reports.schemas import ReportArtifactMetadata
@@ -147,6 +148,7 @@ class SkillBasedAgent:
         intent_exec = await self._intent_service.detect_intent(effective_query)
         result = await self._execute_after_intent(
             intent_exec=intent_exec,
+            raw_query=query,
             context=context,
             input_checks=input_checks,
             input_pii=input_pii,
@@ -158,6 +160,7 @@ class SkillBasedAgent:
         self,
         *,
         intent_exec: IntentDetectionExecution,
+        raw_query: str | None = None,
         context: ExecutionContext,
         input_checks: list[GuardrailCheckRecord],
         input_pii: int,
@@ -174,6 +177,30 @@ class SkillBasedAgent:
             if self._guardrails is not None
             else intent_exec.result
         )
+        # Preserve a user-supplied explicit email address for local email drafting
+        # after PII redaction has already protected external LLM calls.
+        if raw_query and intent_result.intent in {
+            IntentName.DRAFT_EMAIL,
+            IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL,
+        }:
+            explicit_email = _extract_explicit_email(raw_query)
+            current_email = intent_result.entities.recipient_email
+            if explicit_email and (
+                not current_email or "REDACTED" in current_email or "@" not in current_email
+            ):
+                remaining_missing = [
+                    g for g in intent_result.required_parameters_missing if g.parameter_group != "email_recipient"
+                ]
+                intent_result = intent_result.model_copy(
+                    update={
+                        "entities": intent_result.entities.model_copy(
+                            update={"recipient_email": explicit_email}
+                        ),
+                        "required_parameters_missing": remaining_missing,
+                        "requires_clarification": bool(remaining_missing),
+                        "clarification_question": intent_result.clarification_question if remaining_missing else None,
+                    }
+                )
 
         # Capture one immutable snapshot so runtime registry changes cannot affect this request.
         snapshot = self._registry.snapshot()

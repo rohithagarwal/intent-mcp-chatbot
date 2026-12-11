@@ -247,3 +247,61 @@ def test_scenario2_explicit_mailto_email_extracted_and_prioritized_over_head(tmp
     res = asyncio.run(skill.execute(skill_input, ctx))
     assert res.skill_name == "email_assistant"
     assert res.data["draft"]["recipient"] == "rohith@gmail.com"
+
+
+def test_guardrails_pii_redaction_preserves_explicit_email_for_local_draft(tmp_path) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    from app.agent.orchestrator import SkillBasedAgent
+    from app.guardrails.schemas import PIIPolicy
+    from app.guardrails.service import GuardrailsService
+    from app.intent.detector import IntentDetectionExecution
+    from app.services.email_assistant import EmailAssistantService
+    from app.skills.email_skill import EmailAssistantSkill
+    from app.skills.registry import SkillRegistry
+    from app.skills.schemas import ExecutionContext
+
+    guardrails = GuardrailsService(pii_policy=PIIPolicy(enabled=True, allow_synthetic_demo_emails=False))
+    svc = EmailAssistantService(str(tmp_path / "email_guardrails.sqlite3"))
+    registry = SkillRegistry()
+    registry.register(EmailAssistantSkill(service=svc, require_authenticated_principal=True))
+
+    # Simulate IntentService receiving PII-redacted query and returning redacted entities
+    detected = validate_intent_output(
+        "Draft an email to [REDACTED_EMAIL]",
+        LLMIntentOutput(
+            intent=IntentName.DRAFT_EMAIL,
+            entities=IntentEntities(recipient_name="AI Engineering department head", recipient_email=None),
+            required_parameters_missing=[],
+            requires_clarification=False,
+            confidence=0.92,
+        ),
+    )
+    intent_service = MagicMock()
+    intent_service.detect_intent = AsyncMock(
+        return_value=MagicMock(result=detected, provider="gemini", model="test", usage=None, latency_ms=5.0)
+    )
+    llm_service = MagicMock()
+    llm_service.generate_text = AsyncMock(return_value=MagicMock(text="Draft created.", usage=None, model="test"))
+
+    agent = SkillBasedAgent(
+        intent_service=intent_service,
+        llm_service=llm_service,
+        registry=registry,
+        settings=Settings(app_env="test"),
+        guardrails=guardrails,
+    )
+    ctx = ExecutionContext(
+        request_id="req-g1",
+        granted_permissions=frozenset({"db:read", "email:draft"}),
+        principal_id="demo-session#demo_11112222333344445555666677778888",
+        authenticated=True,
+    )
+    res = asyncio.run(
+        agent.handle_query(
+            "Draft an email to the AI Engineering department head. Send to rohith@gmail.com.",
+            context=ctx,
+        )
+    )
+    assert res.status == "completed"
+    assert svc.list("demo-session#demo_11112222333344445555666677778888")[0].recipient == "rohith@gmail.com"
