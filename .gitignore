@@ -28,6 +28,9 @@ build/
 logs/
 *.db
 *.sqlite3
+*.zip
+artifacts/
+backend/data/reports/
 
 # Node / React frontend
 node_modules/
