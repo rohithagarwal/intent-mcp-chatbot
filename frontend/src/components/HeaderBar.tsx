@@ -11,9 +11,11 @@ export interface HeaderBarProps {
   draftsCount?: number;
   timesheetsOpen?: boolean;
   timesheetsCount?: number;
+  promptsOpen?: boolean;
   onToggleCapabilities: () => void;
   onToggleDrafts?: () => void;
   onToggleTimesheets?: () => void;
+  onTogglePrompts?: () => void;
   onRefresh: () => void;
   onClearSession: () => void;
   auth?: AuthSessionControls;
@@ -29,9 +31,11 @@ export function HeaderBar({
   draftsCount = 0,
   timesheetsOpen = false,
   timesheetsCount = 0,
+  promptsOpen = false,
   onToggleCapabilities,
   onToggleDrafts,
   onToggleTimesheets,
+  onTogglePrompts,
   onRefresh,
   onClearSession,
   auth,
@@ -97,6 +101,17 @@ export function HeaderBar({
             onClick={onToggleTimesheets}
           >
             Timesheets{timesheetsCount > 0 ? ` (${timesheetsCount})` : ""}
+          </button>
+        ) : null}
+
+        {onTogglePrompts ? (
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            aria-expanded={promptsOpen}
+            onClick={onTogglePrompts}
+          >
+            Quick Prompts
           </button>
         ) : null}
 

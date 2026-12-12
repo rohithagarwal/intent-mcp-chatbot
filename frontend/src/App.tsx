@@ -5,6 +5,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { ChatTimeline } from "./components/ChatTimeline";
 import { EmailDraftCard } from "./components/EmailDraftCard";
 import { HeaderBar } from "./components/HeaderBar";
+import { QuickPromptsDrawer } from "./components/QuickPromptsDrawer";
 import { SkillsSidebar } from "./components/SkillsSidebar";
 import { TimesheetEntryItem, TimesheetSummaryStrip } from "./components/TimesheetCard";
 import type { AuthSessionControls } from "./auth/Auth0Boundary";
@@ -28,6 +29,7 @@ function ChatWorkspace({ auth }: { auth?: AuthSessionControls }) {
     refreshMetadata,
   } = useChatContext();
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const [promptsOpen, setPromptsOpen] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [savedDrafts, setSavedDrafts] = useState<EmailDraft[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
@@ -87,7 +89,9 @@ function ChatWorkspace({ auth }: { auth?: AuthSessionControls }) {
         draftsCount={savedDrafts.length}
         timesheetsOpen={timesheetsOpen}
         timesheetsCount={savedTimesheets.length}
+        promptsOpen={promptsOpen}
         onToggleCapabilities={() => setCapabilitiesOpen((prev) => !prev)}
+        onTogglePrompts={() => setPromptsOpen((prev) => !prev)}
         onToggleDrafts={
           auth
             ? () => {
@@ -120,23 +124,7 @@ function ChatWorkspace({ auth }: { auth?: AuthSessionControls }) {
           <ChatTimeline
             turns={state.turns}
             inFlight={state.inFlight}
-            onStarterSelect={(query) => void submitQuery(query)}
-            onOpenDrafts={
-              auth
-                ? () => {
-                    setDraftsOpen(true);
-                    void loadDrafts();
-                  }
-                : undefined
-            }
-            onOpenTimesheets={
-              auth
-                ? () => {
-                    setTimesheetsOpen(true);
-                    void loadTimesheets();
-                  }
-                : undefined
-            }
+            onOpenPrompts={() => setPromptsOpen(true)}
             onStopWaiting={stopWaiting}
             onRetryQuery={(query) => void submitQuery(query)}
             onPrefillDraft={setDraftQuery}
@@ -260,6 +248,40 @@ function ChatWorkspace({ auth }: { auth?: AuthSessionControls }) {
                   ))
                 )}
               </aside>
+            </div>
+          </div>
+        ) : null}
+
+        {promptsOpen ? (
+          <div
+            className="drawer-backdrop"
+            onClick={() => setPromptsOpen(false)}
+          >
+            <div
+              className="drawer-panel"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <QuickPromptsDrawer
+                disabled={state.inFlight.active}
+                onSelectPrompt={(query) => void submitQuery(query)}
+                onOpenDrafts={
+                  auth
+                    ? () => {
+                        setDraftsOpen(true);
+                        void loadDrafts();
+                      }
+                    : undefined
+                }
+                onOpenTimesheets={
+                  auth
+                    ? () => {
+                        setTimesheetsOpen(true);
+                        void loadTimesheets();
+                      }
+                    : undefined
+                }
+                onClose={() => setPromptsOpen(false)}
+              />
             </div>
           </div>
         ) : null}

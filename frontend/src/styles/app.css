@@ -1189,3 +1189,11 @@
 .timesheet-history { margin-top: 0.35rem; padding-top: 0.5rem; border-top: 1px solid var(--border-subtle, #e2e8f0); font-size: 0.78rem; display: flex; flex-direction: column; gap: 0.45rem; }
 .timesheet-history-list { margin: 0.25rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.2rem; color: var(--text-secondary, #475569); }
 .pill--warn { background: #fef3c7; color: #92400e; }
+
+.empty-prompts-cta { margin-top: 1rem; display: flex; justify-content: center; }
+.prompt-group { margin-top: 0.9rem; }
+.prompt-group-title { margin: 0 0 0.45rem; font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary, #475569); }
+.prompt-group-list { display: flex; flex-direction: column; gap: 0.45rem; }
+.prompt-item { width: 100%; text-align: left; padding: 0.6rem 0.75rem; border-radius: 0.55rem; border: 1px solid var(--border-subtle, #e2e8f0); background: #ffffff; cursor: pointer; display: flex; flex-direction: column; gap: 0.2rem; transition: border-color 0.15s ease, background-color 0.15s ease; }
+.prompt-item:hover:not(:disabled) { border-color: var(--border-strong, #cbd5e1); background: var(--bg-surface, #f8fafc); }
+.prompt-item:disabled { opacity: 0.55; cursor: not-allowed; }
