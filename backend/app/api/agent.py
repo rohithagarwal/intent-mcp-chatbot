@@ -124,3 +124,19 @@ async def agent_chat_endpoint(
         return AgentChatResponse.model_validate(result.model_dump())
     finally:
         sem.release()
+
+
+@router.post(
+    "/context/reset",
+    summary="Reset Conversational Context",
+    description="Clear conversational memory for the current caller session.",
+)
+async def reset_conversation_context(
+    request: Request,
+    context: ExecutionContext = Depends(get_request_execution_context),
+) -> dict[str, bool]:
+    """Clear session-scoped conversational context for a fresh conversation."""
+    agent: SkillBasedAgent | None = getattr(request.app.state, "agent", None)
+    if agent is not None and hasattr(agent, "context_store"):
+        agent.context_store.clear(context.principal_id or "local-demo")
+    return {"cleared": True}

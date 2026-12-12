@@ -135,6 +135,9 @@ async def reset_demo_session(
                     timesheet_service.cleanup_session(owner)
                 except Exception:
                     pass
+            agent = getattr(request.app.state, "agent", None)
+            if agent is not None and hasattr(agent, "context_store"):
+                agent.context_store.clear(owner)
         except HTTPException:
             # Expired/invalid prior token still allows issuing a clean fresh demo session.
             pass

@@ -31,6 +31,10 @@ from app.intent.validator import _extract_explicit_email
 from app.llm.exceptions import LLMError
 from app.llm.schemas import LLMMessage, LLMUsage
 from app.reports.schemas import ReportArtifactMetadata
+from app.services.conversation_context import (
+    ConversationContextStore,
+    apply_conversational_context,
+)
 from app.services.intent_service import IntentService
 from app.services.llm_service import LLMService
 from app.skills.registry import SkillRegistry
@@ -51,6 +55,7 @@ class SkillBasedAgent:
         selector: SkillSelector | None = None,
         executor: SkillExecutor | None = None,
         guardrails: GuardrailsService | None = None,
+        context_store: ConversationContextStore | None = None,
     ) -> None:
         is_prod = settings.app_env == "production"
         if is_prod and guardrails is None:
@@ -74,7 +79,14 @@ class SkillBasedAgent:
             require_guardrails=is_prod,
         )
         self._synthesis_temperature = settings.agent_synthesis_temperature
+        self._context_store = context_store or ConversationContextStore()
+        self._turn_project_records: dict[str, list[dict]] = {}
         self._logger = get_logger("app.agent.orchestrator")
+
+    @property
+    def context_store(self) -> ConversationContextStore:
+        """Return the session-scoped conversational context store."""
+        return self._context_store
 
     @property
     def guardrails(self) -> GuardrailsService | None:
@@ -145,22 +157,40 @@ class SkillBasedAgent:
                 )
             effective_query = input_decision.sanitized_query
 
-        intent_exec = await self._intent_service.detect_intent(effective_query)
+        principal = context.principal_id or "local-demo"
+        merged_query = self._context_store.maybe_merge_clarification(principal, effective_query)
+        ctx_summary = self._context_store.render_for_prompt(principal)
+        intent_exec = await self._intent_service.detect_intent(
+            merged_query,
+            context_summary=ctx_summary,
+        )
         result = await self._execute_after_intent(
             intent_exec=intent_exec,
             raw_query=query,
+            merged_query=merged_query,
             context=context,
             input_checks=input_checks,
             input_pii=input_pii,
             input_secrets=input_secrets,
         )
-        return self._finalize_agent_result(result)
+        finalized = self._finalize_agent_result(result)
+        project_records = self._turn_project_records.pop(context.request_id, [])
+        if finalized.status in {"blocked", "unsupported"}:
+            project_records = []
+        self._context_store.record_turn(
+            principal,
+            query,
+            finalized,
+            project_records=project_records or None,
+        )
+        return finalized
 
     async def _execute_after_intent(
         self,
         *,
         intent_exec: IntentDetectionExecution,
         raw_query: str | None = None,
+        merged_query: str | None = None,
         context: ExecutionContext,
         input_checks: list[GuardrailCheckRecord],
         input_pii: int,
@@ -201,6 +231,15 @@ class SkillBasedAgent:
                         "clarification_question": intent_result.clarification_question if remaining_missing else None,
                     }
                 )
+
+        # Resolve multi-turn references deterministically before skill selection.
+        principal = context.principal_id or "local-demo"
+        session_ctx = self._context_store.get(principal)
+        intent_result = apply_conversational_context(
+            merged_query or raw_query or intent_result.normalized_query,
+            intent_result,
+            session_ctx,
+        )
 
         # Capture one immutable snapshot so runtime registry changes cannot affect this request.
         snapshot = self._registry.snapshot()
@@ -586,8 +625,13 @@ class SkillBasedAgent:
         generated_artifacts: list[ReportArtifactMetadata] = []
         email_draft: dict | None = None
         timesheet_result: dict | None = None
+        turn_project_records: list[dict] = []
         if final_status != "blocked":
             for step_res in active_bundle.results_by_step.values():
+                if step_res.skill_name == "database" and step_res.operation == "get_projects":
+                    recs = step_res.data.get("records")
+                    if isinstance(recs, list):
+                        turn_project_records = [r for r in recs if isinstance(r, dict)]
                 if step_res.skill_name == "report_generation":
                     raw_artifact = step_res.data.get("artifact")
                     if raw_artifact is not None:
@@ -598,6 +642,7 @@ class SkillBasedAgent:
                     email_draft = step_res.data.get("draft")
                 if step_res.skill_name == "timesheet" and step_res.data:
                     timesheet_result = dict(step_res.data)
+        self._turn_project_records[context.request_id] = turn_project_records
 
         return AgentResult(
             answer=answer,

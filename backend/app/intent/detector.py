@@ -30,13 +30,18 @@ class IntentDetector:
         self._temperature = settings.intent_llm_temperature
         self._max_query_length = settings.intent_max_query_length
 
-    async def detect(self, raw_query: str) -> IntentDetectionExecution:
+    async def detect(
+        self,
+        raw_query: str,
+        *,
+        context_summary: str | None = None,
+    ) -> IntentDetectionExecution:
         """Validate input, call Gemini via LLMService, and deterministically validate output."""
         normalized_query = validate_and_normalize_query(
             raw_query,
             max_length=self._max_query_length,
         )
-        messages = build_intent_messages(normalized_query)
+        messages = build_intent_messages(normalized_query, context_summary=context_summary)
 
         structured_result = await self._llm_service.generate_structured(
             messages=messages,

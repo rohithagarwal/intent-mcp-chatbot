@@ -25,6 +25,7 @@ class EmailAssistantSkill(BaseSkill):
             "email_tone": "email_tone", "email_body": "email_body",
             "project_name": "project_name", "project_id": "project_id",
             "project_status": "project_status", "artifact_id": "artifact_id",
+            "draft_id": "draft_id",
         },
     )}
     _OPERATIONS[IntentName.GENERATE_REPORT_AND_DRAFT_EMAIL] = SkillOperationSpec(
@@ -151,6 +152,80 @@ class EmailAssistantSkill(BaseSkill):
                 raise SkillExecutionError("Permission denied: db:read is required to resolve a workplace recipient.")
             if self.dataset is None:
                 raise SkillExecutionError("Verified workplace information is unavailable; refusing to create an ungrounded draft.")
+
+            owner = context.principal_id or "local-demo"
+            if values.draft_id:
+                try:
+                    existing = self.service.get(values.draft_id, owner)
+                except KeyError as exc:
+                    raise SkillExecutionError("The referenced email draft was not found.") from exc
+                purpose_low = (values.email_purpose or "").casefold()
+                if "previous version" in purpose_low or "earlier version" in purpose_low:
+                    versions = self.service.versions(values.draft_id, owner)
+                    target = versions[-2] if len(versions) >= 2 else existing
+                    output = EmailSkillOutput(
+                        operation="draft_email",
+                        draft=target.model_dump(mode="json", exclude={"owner_principal"}),
+                    )
+                    return SkillResult(
+                        skill_name=self.name,
+                        operation="draft_email",
+                        summary=f"Showing version v{target.version} of email draft {target.id}.",
+                        data=output.model_dump(mode="json"),
+                        is_synthetic=True,
+                    )
+                if "approve" in purpose_low:
+                    approved = self.service.approve(values.draft_id, owner_principal=owner)
+                    output = EmailSkillOutput(
+                        operation="draft_email",
+                        draft=approved.model_dump(mode="json", exclude={"owner_principal"}),
+                    )
+                    return SkillResult(
+                        skill_name=self.name,
+                        operation="draft_email",
+                        summary=f"Approved email draft {approved.id} (v{approved.version}).",
+                        data=output.model_dump(mode="json"),
+                        is_synthetic=True,
+                    )
+                attachments = list(existing.attachments)
+                if values.artifact_id and values.artifact_id not in attachments:
+                    attachments.append(values.artifact_id)
+                new_body = values.email_body or existing.body
+                if not values.email_body and values.email_purpose:
+                    if "shorter" in purpose_low or "concise" in purpose_low:
+                        lines = [ln.strip() for ln in existing.body.splitlines() if ln.strip()]
+                        new_body = "\n\n".join(lines[:4]) if len(lines) > 4 else existing.body
+                    elif "add " in purpose_low or "include " in purpose_low:
+                        new_body = f"{existing.body.rstrip()}\n\n{values.email_purpose}"
+                next_recipient = (
+                    values.recipient_email
+                    if values.recipient_email and "@" in values.recipient_email and "REDACTED" not in values.recipient_email
+                    else existing.recipient
+                )
+                updated = self.service.edit(
+                    values.draft_id,
+                    EmailDraftInput(
+                        recipient=next_recipient,
+                        cc=existing.cc,
+                        bcc=existing.bcc,
+                        subject=values.email_subject or existing.subject,
+                        body=new_body,
+                        tone=values.email_tone or existing.tone,
+                        attachments=attachments,
+                    ),
+                    owner_principal=owner,
+                )
+                output = EmailSkillOutput(
+                    operation="draft_email",
+                    draft=updated.model_dump(mode="json", exclude={"owner_principal"}),
+                )
+                return SkillResult(
+                    skill_name=self.name,
+                    operation="draft_email",
+                    summary=f"Updated email draft {updated.id} to v{updated.version}.",
+                    data=output.model_dump(mode="json"),
+                    is_synthetic=True,
+                )
 
             rec_clean = (values.recipient_name or "").strip().casefold()
             has_explicit_email = bool(values.recipient_email and values.recipient_email.strip())

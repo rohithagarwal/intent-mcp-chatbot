@@ -402,6 +402,7 @@ class EmailSkillInput(BaseModel):
     project_id: str | None = None
     project_status: str | None = None
     artifact_id: str | None = None
+    draft_id: str | None = None
 
 
 class EmailSkillOutput(BaseModel):

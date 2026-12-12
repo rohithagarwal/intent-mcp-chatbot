@@ -13,9 +13,14 @@ class IntentService:
         self._detector = IntentDetector(llm_service=llm_service, settings=settings)
         self._logger = get_logger("app.services.intent")
 
-    async def detect_intent(self, query: str) -> IntentDetectionExecution:
+    async def detect_intent(
+        self,
+        query: str,
+        *,
+        context_summary: str | None = None,
+    ) -> IntentDetectionExecution:
         """Detect intent and entities for a user query without logging full query text."""
-        execution = await self._detector.detect(query)
+        execution = await self._detector.detect(query, context_summary=context_summary)
         result = execution.result
 
         self._logger.info(

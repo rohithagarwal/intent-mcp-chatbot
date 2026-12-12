@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   AgentChatRequestSchema,
   AgentChatResponseSchema,
@@ -136,4 +137,18 @@ export async function downloadArtifactById(
     filename: extractFilenameFromDisposition(contentDisposition, cleaned),
     requestId,
   };
+}
+
+export async function resetConversationContext(
+  options: ApiRequestOptions = {},
+): Promise<void> {
+  await requestJson(
+    "/api/v1/agent/context/reset",
+    z.object({ cleared: z.boolean() }),
+    {
+      ...options,
+      method: "POST",
+      body: {},
+    },
+  );
 }

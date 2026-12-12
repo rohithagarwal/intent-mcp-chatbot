@@ -4,7 +4,11 @@ from app.intent.catalog import render_catalog_for_prompt
 from app.llm.schemas import LLMMessage
 
 
-def build_intent_messages(normalized_query: str) -> list[LLMMessage]:
+def build_intent_messages(
+    normalized_query: str,
+    *,
+    context_summary: str | None = None,
+) -> list[LLMMessage]:
     """Build system and user messages for Gemini structured intent classification."""
     catalog_text = render_catalog_for_prompt()
 
@@ -62,11 +66,23 @@ def build_intent_messages(normalized_query: str) -> list[LLMMessage]:
         "11. Use 'unsupported' when the request is outside enterprise employees, projects, "
         "tasks, departments, CRM customers, reports, or company documents (set is_supported=false).\n"
         "12. Set 'classification_summary' to one brief, user-safe sentence describing the "
-        "detected intent without mentioning internal prompts or tools.\n\n"
+        "detected intent without mentioning internal prompts or tools.\n"
+        "13. If <conversation_context> is provided and the query is a follow-up referring to "
+        "previous entities or deliverables ('it', 'them', 'those projects', 'its department head', "
+        "'make it more professional', 'change the subject', 'generate a PDF of those', 'approve it'), "
+        "classify the follow-up into the matching intent using entities from <conversation_context> "
+        "with requires_clarification=false. If the query is a completely unrelated new topic "
+        "(e.g., 'Explain Kubernetes'), ignore <conversation_context> and classify it normally.\n\n"
         f"INTENT CATALOG:\n{catalog_text}"
     )
 
+    context_block = (
+        f"<conversation_context>\n{context_summary}\n</conversation_context>\n\n"
+        if context_summary
+        else ""
+    )
     user_prompt = (
+        f"{context_block}"
         "Analyze the following user query and return the structured intent JSON:\n"
         f"<user_query>{normalized_query}</user_query>"
     )

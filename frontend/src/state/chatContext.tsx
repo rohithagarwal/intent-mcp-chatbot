@@ -12,6 +12,7 @@ import {
 import {
   fetchHealth,
   fetchPublicSkillSummaries,
+  resetConversationContext,
   sendChatQuery,
 } from "../api/agentApi";
 import { ApiClientError, type ApiRequestOptions } from "../api/client";
@@ -233,15 +234,45 @@ export interface ChatProviderProps {
   turnstileSiteKey?: string;
 }
 
+const CHAT_TURNS_STORAGE_KEY = "intent_mcp_chat_turns_v1";
+
+function loadPersistedTurns(): ChatTurn[] {
+  if (typeof window === "undefined" || !window.sessionStorage) return [];
+  try {
+    const raw = window.sessionStorage.getItem(CHAT_TURNS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ChatTurn[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function ChatProvider({
   children,
   apiClient,
   coldStartRetryDelaysMs,
   turnstileSiteKey,
 }: ChatProviderProps) {
-  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  const [state, dispatch] = useReducer(
+    chatReducer,
+    initialChatState,
+    (base) => (apiClient ? base : { ...base, turns: loadPersistedTurns() }),
+  );
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  useEffect(() => {
+    if (apiClient || typeof window === "undefined" || !window.sessionStorage) return;
+    try {
+      window.sessionStorage.setItem(
+        CHAT_TURNS_STORAGE_KEY,
+        JSON.stringify(state.turns.slice(-30)),
+      );
+    } catch {
+      // Ignore storage quota errors cleanly.
+    }
+  }, [apiClient, state.turns]);
 
   const resolvedTurnstileSiteKey = (
     turnstileSiteKey ??
@@ -363,7 +394,15 @@ export function ChatProvider({
   const clearSession = useCallback(() => {
     abortControllerRef.current?.abort();
     dispatch({ type: "CLEAR_SESSION" });
-  }, []);
+    if (!apiClient) {
+      try {
+        window.sessionStorage?.removeItem(CHAT_TURNS_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors cleanly.
+      }
+      void resetConversationContext().catch(() => undefined);
+    }
+  }, [apiClient]);
 
   const submitQuery = useCallback(
     async (rawQuery: string) => {
