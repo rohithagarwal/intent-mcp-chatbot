@@ -67,7 +67,7 @@ export function Auth0Boundary({
   const [ready, setReady] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [demoModeEnabled, setDemoModeEnabled] = useState(false);
-  const [initError, setInitError] = useState<string | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
   const tokenRef = useRef<string | null>(null);
 
   const applySession = useCallback((session: StoredDemoSession | null) => {
@@ -82,7 +82,6 @@ export function Auth0Boundary({
   }, []);
 
   const initializeSession = useCallback(async () => {
-    setInitError(null);
     const apiBaseUrl = resolveApiBaseUrl();
     if (!apiBaseUrl && import.meta.env.MODE === "test") {
       applySession(null);
@@ -130,11 +129,12 @@ export function Auth0Boundary({
         setReady(true);
         return;
       }
-      setInitError(
-        err instanceof Error
-          ? err.message
-          : "Unable to initialize anonymous demo session.",
-      );
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+      }
+      retryTimerRef.current = window.setTimeout(() => {
+        void initializeSession();
+      }, 5000);
     }
 
     setReady(true);
@@ -142,7 +142,12 @@ export function Auth0Boundary({
 
   useEffect(() => {
     void initializeSession();
-    return () => configureAccessTokenProvider(null);
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+      }
+      configureAccessTokenProvider(null);
+    };
   }, [initializeSession]);
 
   const handleResetSession = useCallback(async () => {
@@ -155,7 +160,6 @@ export function Auth0Boundary({
           expires_at: fresh.data.expires_at,
         });
         setDemoModeEnabled(true);
-        setInitError(null);
         return;
       }
     } catch {
@@ -165,43 +169,7 @@ export function Auth0Boundary({
     await initializeSession();
   }, [applySession, initializeSession]);
 
-  if (!ready) {
-    return (
-      <main className="auth-gate" aria-live="polite">
-        <section className="auth-card">
-          <p className="auth-kicker">Public Demo · Synthetic Workplace Data</p>
-          <h1>Starting workspace</h1>
-          <p>Preparing an isolated anonymous demo session…</p>
-        </section>
-      </main>
-    );
-  }
-
-  if (initError && !sessionId) {
-    return (
-      <main className="auth-gate" aria-live="polite">
-        <section className="auth-card">
-          <p className="auth-kicker">Public Demo · Synthetic Workplace Data</p>
-          <h1>Workspace temporarily unavailable</h1>
-          <p className="auth-error" role="alert">
-            {initError}
-          </p>
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => {
-              setReady(false);
-              void initializeSession();
-            }}
-          >
-            Retry connection
-          </button>
-        </section>
-      </main>
-    );
-  }
-
-  if (!demoModeEnabled || !sessionId) {
+  if (!ready || !demoModeEnabled || !sessionId) {
     return <>{children(null)}</>;
   }
 
