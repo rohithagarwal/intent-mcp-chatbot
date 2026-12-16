@@ -201,6 +201,49 @@ def _in_date_window(iso_str: str | None, s_dt: date | None, e_dt: date | None) -
     return True
 
 
+def _edit_distance_at_most_one(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(1 for x, y in zip(a, b) if x != y) <= 1
+    shorter, longer = (a, b) if len(a) < len(b) else (b, a)
+    i = j = diffs = 0
+    while i < len(shorter) and j < len(longer):
+        if shorter[i] != longer[j]:
+            diffs += 1
+            if diffs > 1:
+                return False
+            j += 1
+        else:
+            i += 1
+            j += 1
+    return True
+
+
+def _matches_employee_name(query: str | None, candidate: str | None) -> bool:
+    if not query:
+        return True
+    cand = str(candidate or "").strip().lower()
+    if not cand:
+        return False
+    q = query.strip().lower()
+    if q in cand:
+        return True
+    q_tokens = [t for t in q.replace(".", " ").split() if t]
+    c_tokens = [t for t in cand.replace(".", " ").split() if t]
+    if not q_tokens or not c_tokens:
+        return False
+    return all(
+        any(
+            qt in ct or (len(qt) >= 4 and _edit_distance_at_most_one(qt, ct))
+            for ct in c_tokens
+        )
+        for qt in q_tokens
+    )
+
+
 def _apply_sort(rows: list[dict[str, Any]], sort_by: str | None, default_key: str) -> list[dict[str, Any]]:
     key = sort_by.strip().lower().replace(" ", "_") if sort_by else default_key
     if not rows or key not in rows[0]:
@@ -273,7 +316,18 @@ def build_report_bundle(
         policy_topic=policy_topic,
         time_period=time_period,
     )
-    if resolved_type in {"weekly_activity", "monthly_activity"} and not time_period and not start_date and not end_date:
+    raw_type_key = report_type.strip().lower().replace("-", "_").replace(" ", "_") if report_type else ""
+    explicit_period_type = raw_type_key in {
+        "weekly_activity",
+        "weekly",
+        "weekly_summary",
+        "weekly_timesheet",
+        "monthly_activity",
+        "monthly",
+        "monthly_summary",
+        "monthly_timesheet",
+    }
+    if resolved_type in {"weekly_activity", "monthly_activity"} and explicit_period_type and not time_period and not start_date and not end_date:
         time_period = "weekly" if resolved_type == "weekly_activity" else "monthly"
 
     s_dt, e_dt = parse_and_validate_date_range(
@@ -314,7 +368,7 @@ def build_report_bundle(
             return False
         if emp_id_q and str(p.get("owner_employee_id", "")).lower() != emp_id_q:
             return False
-        if emp_name_q and emp_name_q not in str(p.get("owner_employee", "")).lower():
+        if emp_name_q and not _matches_employee_name(emp_name_q, p.get("owner_employee")):
             return False
         if proj_id_q and str(p.get("project_id", "")).lower() != proj_id_q:
             return False
@@ -396,7 +450,7 @@ def build_report_bundle(
                 continue
             if emp_id_q and str(e.get("employee_id", "")).lower() != emp_id_q:
                 continue
-            if emp_name_q and emp_name_q not in str(e.get("name", "")).lower():
+            if emp_name_q and not _matches_employee_name(emp_name_q, e.get("name")):
                 continue
             emp_asns = asn_by_emp.get(e["employee_id"], [])
             active_pending = sum(
@@ -496,7 +550,7 @@ def build_report_bundle(
                 continue
             if emp_id_q and str(e.get("employee_id", "")).lower() != emp_id_q:
                 continue
-            if emp_name_q and emp_name_q not in str(e.get("name", "")).lower():
+            if emp_name_q and not _matches_employee_name(emp_name_q, e.get("name")):
                 continue
             emp_asns = asn_by_emp.get(e["employee_id"], [])
             emp_projs = [proj_by_id[a["project_id"]] for a in emp_asns if a["project_id"] in proj_by_id]
@@ -548,7 +602,7 @@ def build_report_bundle(
                 continue
             if emp_id_q and str(ts.get("employee_id", "")).lower() != emp_id_q:
                 continue
-            if emp_name_q and emp_name_q not in str(ts.get("employee_name", "")).lower():
+            if emp_name_q and not _matches_employee_name(emp_name_q, ts.get("employee_name")):
                 continue
             if proj_id_q and str(ts.get("project_id", "")).lower() != proj_id_q:
                 continue
@@ -576,7 +630,10 @@ def build_report_bundle(
             "approved_entries": sum(1 for t in filtered_ts if t.get("approval_status") == "approved"),
             "pending_entries": sum(1 for t in filtered_ts if t.get("approval_status") in {"submitted", "pending_approval"}),
         }
-        window_lbl = "Weekly Activity Report" if resolved_type == "weekly_activity" else "Monthly Activity & Performance Report"
+        if not (s_dt or e_dt):
+            window_lbl = "Timesheet Summary Report"
+        else:
+            window_lbl = "Weekly Activity Report" if resolved_type == "weekly_activity" else "Monthly Activity & Performance Report"
         title = window_lbl
 
     else:  # task_status
@@ -588,7 +645,7 @@ def build_report_bundle(
                 continue
             if emp_id_q and str(t.get("assignee_id", "")).lower() != emp_id_q:
                 continue
-            if emp_name_q and emp_name_q not in str(t.get("assignee", "")).lower():
+            if emp_name_q and not _matches_employee_name(emp_name_q, t.get("assignee")):
                 continue
             if proj_id_q and str(t.get("project_id", "")).lower() != proj_id_q:
                 continue

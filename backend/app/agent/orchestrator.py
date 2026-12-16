@@ -900,6 +900,8 @@ class SkillBasedAgent:
             "combine fields across different excerpts or fabricate citations.\n"
             "5. If retrieved document excerpts are empty or lack sufficient evidence, state clearly "
             "that no supporting evidence was found rather than guessing or inventing facts.\n"
+            "6. Format your response using clean, concise Markdown (headings and bullet points). "
+            "Do not dump raw JSON, long chunk hash IDs, or redundant inline source lists.\n"
             f"{partial_instruction}"
         )
 
@@ -935,34 +937,63 @@ class SkillBasedAgent:
 
     @staticmethod
     def _build_deterministic_fallback(bundle: ExecutionBundle) -> str:
-        lines: list[str] = []
+        sections: list[str] = []
         has_doc_excerpts = False
         has_empty_doc_step = False
         has_other_results = False
+        has_report_result = any(
+            res.skill_name == "report_generation" for res in bundle.results_by_step.values()
+        )
 
         for res in bundle.results_by_step.values():
-            if res.skill_name == "document":
+            if res.skill_name == "report_generation" and isinstance(res.data, dict):
+                has_other_results = True
+                artifact = res.data.get("artifact") if isinstance(res.data.get("artifact"), dict) else {}
+                title = str(artifact.get("title") or res.data.get("title") or "Generated Report")
+                fmt = str(artifact.get("report_format") or res.data.get("format") or "pdf").upper()
+                row_count = artifact.get("record_count", res.data.get("row_count", 0))
+                metrics = res.data.get("summary_metrics")
+                lines = [
+                    f"### {title}",
+                    f"- **Format:** {fmt} | **Records:** {row_count}",
+                ]
+                if isinstance(metrics, dict) and metrics:
+                    metric_parts = [
+                        f"{str(k).replace('_', ' ').title()}: {v}"
+                        for k, v in list(metrics.items())[:5]
+                    ]
+                    lines.append(f"- **Summary:** {' | '.join(metric_parts)}")
+                lines.append("- Use the **Generated Reports** card below to download your file.")
+                sections.append("\n".join(lines))
+            elif res.skill_name == "database" and has_report_result:
+                if isinstance(res.data, dict) and res.data.get("record_count") == 0:
+                    continue
+                has_other_results = True
+                sections.append(res.summary)
+            elif res.skill_name == "document":
                 excerpts = res.data.get("excerpts") if isinstance(res.data, dict) else None
                 if isinstance(excerpts, list) and excerpts:
                     has_doc_excerpts = True
-                    cited_items: list[str] = []
+                    if has_report_result:
+                        continue
+                    doc_lines = ["### Document Findings"]
                     for item in excerpts[:3]:
                         if isinstance(item, dict):
-                            cit = item.get("source_citation") or (
-                                f"{item.get('document_name')} ({item.get('section')})"
-                            )
+                            doc_name = item.get("document_name") or "Document"
+                            section = item.get("section") or "Excerpt"
                             snippet = str(item.get("excerpt") or "").strip()[:180]
-                            cited_items.append(f"{cit}: \"{snippet}\"")
-                    lines.append(f"{res.summary} Cited evidence: {'; '.join(cited_items)}.")
+                            doc_lines.append(f"- **{doc_name} ({section}):** \"{snippet}\"")
+                    sections.append("\n".join(doc_lines))
                 else:
                     has_empty_doc_step = True
-                    lines.append(res.summary)
+                    if not has_report_result:
+                        sections.append(res.summary)
             else:
                 has_other_results = True
-                lines.append(res.summary)
+                sections.append(res.summary)
 
         if has_empty_doc_step and not has_doc_excerpts and not has_other_results:
-            lines.append(
+            sections.append(
                 "Insufficient evidence: no matching document excerpts were found in the available "
                 "repository to answer this request."
             )
@@ -972,20 +1003,11 @@ class SkillBasedAgent:
             notes = "; ".join(
                 f"{s.skill_name} ({s.status}: {s.error or 'unavailable'})" for s in incomplete
             )
-            lines.append(
-                f"Partial execution notice — some steps did not complete: {notes}"
+            sections.append(
+                f"> **Partial execution notice:** some steps did not complete — {notes}"
             )
 
-        if bundle.trace.sources:
-            all_synth = (
-                all(res.is_synthetic for res in bundle.results_by_step.values())
-                if bundle.results_by_step
-                else True
-            )
-            label = "Sources (synthetic demonstration data): " if all_synth else "Sources: "
-            lines.append(label + ", ".join(bundle.trace.sources))
-
-        return " ".join(lines)
+        return "\n\n".join(sections)
 
     @staticmethod
     def _build_denied_message(steps: list[SkillExecutionRecord]) -> str:

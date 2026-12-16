@@ -435,3 +435,60 @@ class TestReportNegativeAndSecurityControls:
         )
         json_out = format_report_bytes(pii_bundle, "json").decode("utf-8")
         assert "@synthetic-demo.local" not in json_out
+
+
+def test_rohith_timesheet_report_matches_rohit_sharma_entries() -> None:
+    bundle = build_report_bundle(report_type="timesheet", employee_name="rohith")
+    assert bundle.title == "Timesheet Summary Report"
+    assert len(bundle.rows) == 8
+    assert all(r["employee_name"] == "Rohit Sharma" for r in bundle.rows)
+    assert bundle.summary_metrics["timesheet_entries"] == 8
+    assert float(bundle.summary_metrics["total_logged_hours"]) > 0
+
+
+def test_deterministic_fallback_formats_report_cleanly_without_noise(tmp_path: Path) -> None:
+    from app.llm.exceptions import LLMError
+
+    class _FallbackSynthesisLLM:
+        async def generate_json(self, messages, schema, temperature=0.0):
+            return LLMIntentOutput(
+                intent=IntentName.GENERATE_REPORT,
+                entities=IntentEntities(
+                    report_type="timesheet",
+                    employee_name="rohith",
+                    report_format="pdf",
+                ),
+                confidence=0.95,
+            )
+
+        async def generate_text(self, messages, temperature=0.2):
+            raise LLMError("forced fallback")
+
+    store = SecureArtifactStore(root_dir=tmp_path)
+    agent = _report_agent(
+        Settings(app_env="development", allow_synthetic_providers_in_production=True),
+        LLMIntentOutput(
+            intent=IntentName.GENERATE_REPORT,
+            entities=IntentEntities(
+                report_type="timesheet",
+                employee_name="rohith",
+                report_format="pdf",
+            ),
+            confidence=0.95,
+        ),
+        store,
+    )
+    agent._llm_service = _FallbackSynthesisLLM()  # type: ignore[assignment]
+    result = asyncio.run(
+        agent.handle_query(
+            "create report for rohith timesheet",
+            _ctx("db:read", "documents:read", "reports:generate"),
+        )
+    )
+    assert result.status == "completed"
+    assert result.used_synthesis_fallback is True
+    assert "### Timesheet Summary Report" in result.answer
+    assert "Records:** 8" in result.answer
+    assert "Retrieved 0 synthetic demonstration record(s)" not in result.answer
+    assert "Cited evidence:" not in result.answer
+    assert "Sources (synthetic demonstration data):" not in result.answer
