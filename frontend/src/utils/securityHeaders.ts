@@ -67,7 +67,7 @@ export function buildCloudflareHeadersFile(
     connectSources.push(turnstileOrigin);
   }
 
-  const workerSrc = auth0Origin ? "'self' blob:" : "'self'";
+  const workerSrc = auth0Origin || turnstileEnabled ? "'self' blob:" : "'self'";
   const csp = [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
@@ -87,7 +87,7 @@ export function buildCloudflareHeadersFile(
     "/*",
     "  X-Content-Type-Options: nosniff",
     "  X-Frame-Options: DENY",
-    "  Referrer-Policy: no-referrer",
+    "  Referrer-Policy: strict-origin-when-cross-origin",
     "  Permissions-Policy: camera=(), microphone=(), geolocation=()",
     `  Content-Security-Policy: ${csp}`,
     "",
