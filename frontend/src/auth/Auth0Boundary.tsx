@@ -69,17 +69,77 @@ export function Auth0Boundary({
   const [demoModeEnabled, setDemoModeEnabled] = useState(false);
   const retryTimerRef = useRef<number | null>(null);
   const tokenRef = useRef<string | null>(null);
+  const expiresAtRef = useRef<number | null>(null);
+  const sessionPromiseRef = useRef<Promise<string | null> | null>(null);
 
   const applySession = useCallback((session: StoredDemoSession | null) => {
     tokenRef.current = session?.token ?? null;
+    expiresAtRef.current = session ? Date.parse(session.expires_at) : null;
     setSessionId(session?.session_id ?? null);
     writeStoredSession(session);
-    if (session?.token) {
-      configureAccessTokenProvider(async () => tokenRef.current);
-    } else {
-      configureAccessTokenProvider(null);
-    }
   }, []);
+
+  const mintFreshSession = useCallback(async (): Promise<string | null> => {
+    const apiBaseUrl = resolveApiBaseUrl();
+    if (!apiBaseUrl && import.meta.env.MODE === "test") {
+      applySession(null);
+      setDemoModeEnabled(false);
+      setReady(true);
+      return null;
+    }
+    if (sessionPromiseRef.current) {
+      return sessionPromiseRef.current;
+    }
+    const pending = (async () => {
+      try {
+        const created = await createDemoSession();
+        if (created.data.token) {
+          applySession({
+            session_id: created.data.session_id,
+            token: created.data.token,
+            expires_at: created.data.expires_at,
+          });
+          setDemoModeEnabled(true);
+          setReady(true);
+          return created.data.token;
+        }
+      } catch (err) {
+        if (err instanceof ApiClientError && err.httpStatus === 404) {
+          applySession(null);
+          setDemoModeEnabled(false);
+          setReady(true);
+          return null;
+        }
+        if (retryTimerRef.current !== null) {
+          window.clearTimeout(retryTimerRef.current);
+        }
+        retryTimerRef.current = window.setTimeout(() => {
+          void mintFreshSession();
+        }, 5000);
+      }
+      setReady(true);
+      return null;
+    })().finally(() => {
+      sessionPromiseRef.current = null;
+    });
+    sessionPromiseRef.current = pending;
+    return pending;
+  }, [applySession]);
+
+  const ensureSessionToken = useCallback(
+    async (forceRefresh = false): Promise<string | null> => {
+      if (forceRefresh) {
+        applySession(null);
+      } else if (
+        tokenRef.current &&
+        (!expiresAtRef.current || expiresAtRef.current > Date.now() + 10_000)
+      ) {
+        return tokenRef.current;
+      }
+      return mintFreshSession();
+    },
+    [applySession, mintFreshSession],
+  );
 
   const initializeSession = useCallback(async () => {
     const apiBaseUrl = resolveApiBaseUrl();
@@ -110,45 +170,22 @@ export function Auth0Boundary({
       }
     }
 
-    try {
-      const created = await createDemoSession();
-      if (created.data.token) {
-        applySession({
-          session_id: created.data.session_id,
-          token: created.data.token,
-          expires_at: created.data.expires_at,
-        });
-        setDemoModeEnabled(true);
-        setReady(true);
-        return;
-      }
-    } catch (err) {
-      if (err instanceof ApiClientError && err.httpStatus === 404) {
-        applySession(null);
-        setDemoModeEnabled(false);
-        setReady(true);
-        return;
-      }
-      if (retryTimerRef.current !== null) {
-        window.clearTimeout(retryTimerRef.current);
-      }
-      retryTimerRef.current = window.setTimeout(() => {
-        void initializeSession();
-      }, 5000);
-    }
-
-    setReady(true);
-  }, [applySession]);
+    await mintFreshSession();
+  }, [applySession, mintFreshSession]);
 
   useEffect(() => {
+    configureAccessTokenProvider(
+      () => ensureSessionToken(false),
+      () => ensureSessionToken(true),
+    );
     void initializeSession();
     return () => {
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
       }
-      configureAccessTokenProvider(null);
+      configureAccessTokenProvider(null, null);
     };
-  }, [initializeSession]);
+  }, [ensureSessionToken, initializeSession]);
 
   const handleResetSession = useCallback(async () => {
     try {

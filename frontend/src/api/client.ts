@@ -34,10 +34,15 @@ export interface ApiRequestOptions {
 
 type AccessTokenProvider = () => Promise<string | null>;
 let accessTokenProvider: AccessTokenProvider | null = null;
+let refreshAccessTokenProvider: AccessTokenProvider | null = null;
 
 /** Install the selected identity SDK's in-memory token reader. Tokens are never persisted here. */
-export function configureAccessTokenProvider(provider: AccessTokenProvider | null): void {
+export function configureAccessTokenProvider(
+  provider: AccessTokenProvider | null,
+  refreshProvider: AccessTokenProvider | null = null,
+): void {
   accessTokenProvider = provider;
+  refreshAccessTokenProvider = refreshProvider;
 }
 
 export function resolveApiBaseUrl(explicitBaseUrl?: string): string {
@@ -86,7 +91,9 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
     Accept: "application/json",
     "X-Request-ID": clientRequestId,
   };
-  if (accessTokenProvider) {
+  const isCreateDemoSession =
+    path === "/api/v1/session/demo" && (options.method ?? "GET").toUpperCase() === "POST";
+  if (accessTokenProvider && !isCreateDemoSession) {
     const accessToken = (await accessTokenProvider())?.trim();
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   }
@@ -108,6 +115,17 @@ export async function requestJson<TSchema extends z.ZodTypeAny>(
   let response: Response;
   try {
     response = await fetchFn(url, init);
+    if (
+      response.status === 401 &&
+      refreshAccessTokenProvider &&
+      !path.startsWith("/api/v1/session/demo")
+    ) {
+      const refreshedToken = (await refreshAccessTokenProvider())?.trim();
+      if (refreshedToken) {
+        headers.Authorization = `Bearer ${refreshedToken}`;
+        response = await fetchFn(url, init);
+      }
+    }
   } catch (error: unknown) {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new ApiClientError(
@@ -222,6 +240,17 @@ export async function requestAuthorizedBlob(
       headers,
       signal: options.signal,
     });
+    if (response.status === 401 && refreshAccessTokenProvider) {
+      const refreshedToken = (await refreshAccessTokenProvider())?.trim();
+      if (refreshedToken) {
+        headers.Authorization = `Bearer ${refreshedToken}`;
+        response = await fetchFn(url, {
+          method: "GET",
+          headers,
+          signal: options.signal,
+        });
+      }
+    }
   } catch (error: unknown) {
     if (
       (error instanceof DOMException || error instanceof Error) &&
