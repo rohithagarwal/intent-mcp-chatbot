@@ -198,5 +198,7 @@ def create_mcp_client_manager(
         allowlist=allowlist or build_default_mcp_allowlist(),
         allow_writes=False,
         client_factory=client_factory,
+        # Start MCP subprocesses sequentially to avoid CPU contention on low-vCPU cold starts.
+        max_concurrent_startups=1,
         max_pending_calls_per_server=settings.mcp_max_pending_calls_per_server,
     )
